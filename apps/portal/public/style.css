@@ -57,3 +57,23 @@ footer{margin-top:42px;padding:32px 0;font-size:14px}
 figure[data-width]{margin:1em auto;max-width:100%}figure[data-width="25"]{width:25%}figure[data-width="50"]{width:50%}figure[data-width="75"]{width:75%}figure[data-width="100"]{width:100%}figure[data-align="left"]{margin-left:0;margin-right:auto}figure[data-align="right"]{margin-right:0;margin-left:auto}figure[data-align="center"]{margin-left:auto;margin-right:auto}figure[data-width] img{display:block;width:100%;height:auto}figcaption{text-align:center;font-size:.85em;color:#646b70;margin-top:.4em;overflow-wrap:anywhere}@media(max-width:600px){figure[data-width]{width:100%}}
 
 /* Design deployment smoke check 2026-12-06. */
+
+/* Editorial home: articles 70%, news 30%; switch on small screens. */
+.feed-switch{display:none}
+.home-feeds{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,3fr);gap:28px;align-items:start}
+.feed-heading{font:normal 1.65rem/1.2 Georgia,'Times New Roman',serif;color:var(--blue);margin:0 0 20px;padding:0 0 10px;border-bottom:2px solid var(--gold)}
+.article-feed .cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:26px}
+.news-feed{border-left:1px solid var(--rule);padding-left:22px}
+.news-item{padding:0 0 14px;margin:0 0 14px;border-bottom:1px solid var(--rule)}
+.news-item time{font-size:13px;color:#786033;font-variant-numeric:tabular-nums}
+.news-item h3{font:600 16px/1.4 system-ui,-apple-system,sans-serif;margin:4px 0 0;color:var(--ink);overflow-wrap:anywhere}
+@media(max-width:700px){
+ .feed-switch{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0 0 20px;border-bottom:1px solid var(--rule);padding-bottom:8px}
+ .feed-switch a{text-align:center;padding:10px;border:1px solid var(--rule);font-weight:600}
+ .feed-switch a[aria-current="page"]{background:var(--blue);color:var(--paper);border-color:var(--blue)}
+ .home-feeds{display:block}
+ .home-feeds[data-feed="articles"] .news-feed,.home-feeds[data-feed="news"] .article-feed{display:none}
+ .article-feed .cards{grid-template-columns:1fr}
+ .news-feed{border:0;padding:0}
+ .feed-heading{font-size:1.45rem}
+}

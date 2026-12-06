@@ -31,7 +31,7 @@ function refid(PDO $db,string $table,mixed $v): ?int {
     return (int)$id;
 }
 function article_info(array $r): array {
-    return ['id'=>(int)$r['id'],'slug'=>$r['slug'],'status'=>$r['status'],'date'=>$r['date'],
+    return ['id'=>(int)$r['id'],'slug'=>$r['slug'],'status'=>$r['status'],'kind'=>$r['kind'],'date'=>$r['date'],
         'public_url'=>'https://dao.h1n.ru/?article='.rawurlencode($r['slug']),
         'admin_url'=>'https://dao.h1n.ru/admin/?section=articles&edit=1&id='.(int)$r['id']];
 }
@@ -55,7 +55,7 @@ try {
     if($action==='get_rubrics')respond(200,['items'=>$db->query('SELECT id,title,slug,parent_id FROM rubrics ORDER BY sort_order,id')->fetchAll()]);
     if($action==='get_authors')respond(200,['items'=>$db->query('SELECT id,name,slug FROM authors ORDER BY name,id')->fetchAll()]);
     if($action==='get_articles'){
-        $q=$db->prepare('SELECT id,title,slug,status,updated_at FROM articles WHERE title LIKE ? OR slug LIKE ? ORDER BY id DESC LIMIT 50');
+        $q=$db->prepare('SELECT id,title,slug,status,kind,updated_at FROM articles WHERE title LIKE ? OR slug LIKE ? ORDER BY id DESC LIMIT 50');
         $s='%'.strfield($a,'q',255).'%';$q->execute([$s,$s]);respond(200,['items'=>$q->fetchAll()]);
     }
     $id=strfield($a,'operation_id',100);
@@ -86,6 +86,10 @@ try {
         $r=$create?[]:get_article($db,$slug,true);
         $v=[];
         if($create||$action==='update_article'){
+            if($create||array_key_exists('kind',$a)){
+                $v['kind']=array_key_exists('kind',$a)?$a['kind']:'article';
+                if(!in_array($v['kind'],['article','news'],true))throw new InvalidArgumentException('Invalid kind');
+            }
             foreach(['title'=>255,'lead'=>16000,'content'=>1000000] as $k=>$max)if($create||array_key_exists($k,$a)){
                 $v[$k]=strfield($a,$k,$max);
                 if($k==='content'){

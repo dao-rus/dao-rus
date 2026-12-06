@@ -41,7 +41,7 @@ if ($method==='POST' && ($_POST['action']??'')==='login' && empty($_SESSION['adm
 }
 function page_top(string $title): void {
     echo '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).' — Русь</title><link rel="stylesheet" href="style.css?v=media1"><script defer src="editor.js?v=links1"></script></head><body><header><strong>РУСЬ · Редакция</strong>';
-    if (!empty($_SESSION['admin'])) echo '<nav><a href="?section=rubrics">Рубрики</a><a href="?section=authors">Авторы</a><a href="?section=articles">Статьи</a><a href="?section=media">Медиа</a><a href="?section=settings">Настройки сайта</a><form method="post"><input type="hidden" name="csrf" value="'.h(csrf()).'"><button name="action" value="logout">Выйти</button></form></nav>';
+    if (!empty($_SESSION['admin'])) echo '<nav><a href="?section=rubrics">Рубрики</a><a href="?section=authors">Авторы</a><a href="?section=articles">Материалы</a><a href="?section=media">Медиа</a><a href="?section=settings">Настройки сайта</a><form method="post"><input type="hidden" name="csrf" value="'.h(csrf()).'"><button name="action" value="logout">Выйти</button></form></nav>';
     echo '</header><main><h1>'.h($title).'</h1>';
 }
 function bottom(): void { echo '</main><footer>Децентрализованная автономная организация Русь</footer></body></html>'; }
@@ -77,9 +77,9 @@ if ($section==='settings') {
     echo '<p>Пустые поля не выводятся. Переносы строк сохраняются.</p><button name="action" value="save-settings">Сохранить</button></form>';
     bottom(); exit;
 }
-$sections=['rubrics'=>'Рубрики','authors'=>'Авторы','articles'=>'Статьи'];
+$sections=['rubrics'=>'Рубрики','authors'=>'Авторы','articles'=>'Материалы'];
 if (!isset($sections[$section])) { http_response_code(404); exit; }
-$fields=['rubrics'=>['title','parent_id','sort_order','slug','description'],'authors'=>['name','slug','bio','avatar'],'articles'=>['title','lead','rub_id','author_id','content','date','slug','cover','status','show_cover']];
+$fields=['rubrics'=>['title','parent_id','sort_order','slug','description'],'authors'=>['name','slug','bio','avatar'],'articles'=>['title','lead','rub_id','author_id','content','date','slug','cover','status','show_cover','kind']];
 function one(PDO $db,string $section,int $id): array {
     $q=$db->prepare('SELECT * FROM '.$section.' WHERE id=?'); $q->execute([$id]); $r=$q->fetch();
     if (!$r) throw new InvalidArgumentException('Запись не найдена.');
@@ -123,6 +123,8 @@ try {
                 if (!parent_ok($db,$id,$values['parent_id'])) throw new InvalidArgumentException('Недопустимая родительская рубрика.');
             }
             if ($section==='articles') {
+                $values['kind']=$_POST['kind']??($row['kind']??'article');
+                if (!in_array($values['kind'],['article','news'],true)) throw new InvalidArgumentException('Недопустимый тип материала.');
                 $values['rub_id']=$values['rub_id']===''?null:(int)$values['rub_id']; $values['author_id']=$values['author_id']===''?null:(int)$values['author_id'];
                 if (!in_array($values['status'],['draft','published'],true)) throw new InvalidArgumentException('Недопустимый статус.');
                 $values['content']=clean_html($values['content']);
@@ -177,6 +179,7 @@ if ($editing) {
         $parents=[''=>'Верхний уровень']; foreach($db->query('SELECT id,title FROM rubrics ORDER BY sort_order,title') as $v) if((int)$v['id']!==$id) $parents[$v['id']]=$v['title'];
         options('Родитель','parent_id',$parents,$r['parent_id']??''); input_field('Порядок','sort_order',$r['sort_order']??0,'number'); area('Описание','description',$r['description']??'');
     } else {
+        options('Тип материала','kind',['article'=>'Статья','news'=>'Новость'],$r['kind']??'article');
         input_field('Заголовок','title',$r['title']??''); area('Лид','lead',$r['lead']??'');
         $rub=[''=>'—']; foreach($db->query('SELECT id,title FROM rubrics ORDER BY sort_order,title') as $v) $rub[$v['id']]=$v['title'];
         $au=[''=>'—']; foreach($db->query('SELECT id,name FROM authors ORDER BY name') as $v) $au[$v['id']]=$v['name'];
@@ -184,7 +187,7 @@ if ($editing) {
         input_field('ЧПУ (автоматически, если пусто)','slug',$r['slug']??'');
         image_field('Главное изображение','cover',$r);
         echo '<label><input type="checkbox" name="show_cover" value="1"'.((int)($r['show_cover']??1)===1?' checked':'').'> Показывать обложку в начале статьи</label>';
-        echo '<label>Текст статьи</label><div class="toolbar"><button type="button" data-cmd="bold">Ж</button><button type="button" data-cmd="italic">К</button><button type="button" data-cmd="heading">H2</button><button type="button" data-cmd="insertUnorderedList">Список</button><button type="button" data-cmd="link">Ссылка</button><button type="button" id="insert-image">Изображение</button><button type="button" id="preview">Предпросмотр</button></div><div id="editor" contenteditable="true">'.clean_html($r['content']??'').'</div><textarea name="content" id="source" hidden>'.h($r['content']??'').'</textarea>';
+        echo '<label>Текст материала</label><div class="toolbar"><button type="button" data-cmd="bold">Ж</button><button type="button" data-cmd="italic">К</button><button type="button" data-cmd="heading">H2</button><button type="button" data-cmd="insertUnorderedList">Список</button><button type="button" data-cmd="link">Ссылка</button><button type="button" id="insert-image">Изображение</button><button type="button" id="preview">Предпросмотр</button></div><div id="editor" contenteditable="true">'.clean_html($r['content']??'').'</div><textarea name="content" id="source" hidden>'.h($r['content']??'').'</textarea>';
         input_field('Дата публикации (UTC; пусто — автоматически)','date',isset($r['date'])?str_replace(' ','T',substr($r['date'],0,16)):'','datetime-local');
         options('Статус','status',['draft'=>'Черновик','published'=>'Опубликовано'],$r['status']??'draft');
     }
@@ -194,11 +197,13 @@ if ($editing) {
     $search=trim((string)($_GET['q']??'')); $where=[]; $params=[];
     $name=$section==='authors'?'name':'title';
     if ($search!=='') { $where[]='`'.$name.'` LIKE ?'; $params[]='%'.$search.'%'; }
-    $filterRub=(int)($_GET['rub']??0); $filterStatus=$_GET['status']??'';
+    $filterRub=(int)($_GET['rub']??0); $filterStatus=$_GET['status']??''; $filterKind=$_GET['kind']??'';
     echo '<div class="actions"><a class="button" href="?section='.h($section).'&edit=1">Добавить</a><form method="get" class="filters"><input type="hidden" name="section" value="'.h($section).'"><input name="q" placeholder="Поиск" value="'.h($search).'">';
     if ($section==='articles') {
         $opts=[0=>'Все рубрики']; foreach($db->query('SELECT id,title FROM rubrics ORDER BY title') as $v) $opts[$v['id']]=$v['title'];
         options('Рубрика','rub',$opts,$filterRub); options('Статус','status',[''=>'Все','draft'=>'Черновики','published'=>'Опубликовано'],$filterStatus);
+        options('Тип','kind',[''=>'Все','article'=>'Статьи','news'=>'Новости'],$filterKind);
+        if (in_array($filterKind,['article','news'],true)) { $where[]='kind=?'; $params[]=$filterKind; }
         if ($filterRub) { $where[]='rub_id=?'; $params[]=$filterRub; }
         if (in_array($filterStatus,['draft','published'],true)) { $where[]='status=?'; $params[]=$filterStatus; }
     }
@@ -207,16 +212,16 @@ if ($editing) {
     $order=match($section){'rubrics'=>'sort_order,id','authors'=>'name,id',default=>'id DESC'};
     $q=$db->prepare('SELECT * FROM '.$section.($where?' WHERE '.implode(' AND ',$where):'').' ORDER BY '.$order.' LIMIT 51 OFFSET '.$offset); $q->execute($params); $rows=$q->fetchAll();
     echo '<div class="table-wrap"><table><thead><tr><th>ID</th><th>'.($section==='authors'?'Имя':'Название').'</th><th>ЧПУ</th>';
-    if($section==='articles') echo '<th>Статус</th><th>Дата</th>';
+    if($section==='articles') echo '<th>Тип</th><th>Статус</th><th>Дата</th>';
     if($section==='rubrics') echo '<th>Родитель</th><th>Порядок</th>';
     echo '</tr></thead><tbody>';
     foreach(array_slice($rows,0,50) as $v) {
         echo '<tr><td>'.h($v['id']).'</td><td><a href="?section='.h($section).'&edit=1&id='.h($v['id']).'">'.h($v[$name]!==''?$v[$name]:'Без заголовка').'</a></td><td>'.h($v['slug']).'</td>';
-        if($section==='articles') echo '<td>'.h($v['status']).'</td><td>'.h($v['date']).'</td>';
+        if($section==='articles') echo '<td>'.($v['kind']==='news'?'Новость':'Статья').'</td><td>'.h($v['status']).'</td><td>'.h($v['date']).'</td>';
         if($section==='rubrics') echo '<td>'.h($v['parent_id']??'—').'</td><td>'.h($v['sort_order']).'</td>';
         echo '</tr>';
     }
     echo '</tbody></table></div>'; if (!$rows) echo '<p>Записей пока нет.</p>';
-    foreach ([$page-1=>'← Назад',$page+1=>'Далее →'] as $n=>$label) if ($n>=1 && ($n<$page||count($rows)>50)) echo '<a class="page" href="?'.h(http_build_query(['section'=>$section,'q'=>$search,'rub'=>$filterRub,'status'=>$filterStatus,'page'=>$n])).'">'.h($label).'</a>';
+    foreach ([$page-1=>'← Назад',$page+1=>'Далее →'] as $n=>$label) if ($n>=1 && ($n<$page||count($rows)>50)) echo '<a class="page" href="?'.h(http_build_query(['section'=>$section,'q'=>$search,'rub'=>$filterRub,'status'=>$filterStatus,'kind'=>$filterKind,'page'=>$n])).'">'.h($label).'</a>';
 }
 bottom();
