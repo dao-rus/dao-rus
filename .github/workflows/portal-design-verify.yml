@@ -17,5 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Test release gate
+        run: python3 apps/portal/deploy/test-design.py
       - name: Verify published stylesheets
         run: python3 apps/portal/deploy/verify-design.py
