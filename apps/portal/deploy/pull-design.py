@@ -8,6 +8,7 @@ import os
 import pathlib
 import re
 import sys
+import subprocess
 import tempfile
 import time
 import urllib.request
@@ -48,6 +49,12 @@ def atomic(path, data, mode):
         if os.path.exists(tmp):
             os.unlink(tmp)
 
+def main_ref():
+    out = subprocess.check_output(['/usr/bin/git','ls-remote','https://github.com/dao-rus/dao-rus.git','refs/heads/main'], timeout=20).decode('ascii').split()
+    if len(out)!=2 or not REF.fullmatch(out[0]) or out[1]!='refs/heads/main':
+        raise ValueError('invalid main ref')
+    return out[0]
+
 def css_at(ref):
     return validate_css(fetch(BASE + ref + '/' + PATH, MAX_CSS))
 
@@ -70,7 +77,7 @@ def main(root, private):
             fcntl.flock(lock, fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:
             return
-        desired = json.loads(fetch(BASE+'main/'+MANIFEST+'?t='+str(int(time.time())),4096))
+        desired = json.loads(fetch(BASE+main_ref()+'/'+MANIFEST,4096))
         if not isinstance(desired,dict) or set(desired) != {'preview','production'} or any(not isinstance(v,str) or not REF.fullmatch(v) for v in desired.values()):
             raise ValueError('invalid manifest')
         state = json.loads(state_path.read_text()) if state_path.exists() else {'history':[]}

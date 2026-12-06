@@ -17,10 +17,10 @@ class DesignTest(unittest.TestCase):
         assets = {a:b'body{color:black}',b:b'body{color:blue}',c:b'body{color:red}'}
         desired = {'preview':a,'production':a}
         def fetch(url, limit):
-            if '/main/' in url:
+            if url.endswith('/'+d.MANIFEST):
                 return json.dumps(desired).encode()
             return assets[url.split('/')[5]]
-        with tempfile.TemporaryDirectory() as t, patch.object(d,'fetch',side_effect=fetch):
+        with tempfile.TemporaryDirectory() as t, patch.object(d,'fetch',side_effect=fetch), patch.object(d,'main_ref',return_value='d'*40):
             p=pathlib.Path(t)
             root,private=p/'www',p/'private'
             root.mkdir()
