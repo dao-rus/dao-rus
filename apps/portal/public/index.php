@@ -1,0 +1,54 @@
+<?php
+declare(strict_types=1);
+// Initial public prototype. Query URLs are temporary pending routing tests.
+require (is_file(__DIR__.'/admin/lib.php') ? __DIR__.'/admin/lib.php' : __DIR__.'/../admin/lib.php');
+ini_set('display_errors','0');
+header('Content-Type: text/html; charset=UTF-8');
+if (!is_file(__DIR__.'/admin/lib.php')) header('X-Robots-Tag: noindex, nofollow');
+header('X-Content-Type-Options: nosniff');
+function url(string $kind='',string $slug=''): string { return $kind===''?'./':'?'.http_build_query([$kind=>$slug]); }
+function rows(PDO $db,string $sql,array $args=[]): array { $q=$db->prepare($sql); $q->execute($args); return $q->fetchAll(); }
+function image_url(?string $s): bool { return is_string($s) && preg_match('~^/uploads/[a-f0-9]{32}\\.webp$~D',$s)===1; }
+function cards(array $articles): void {
+    if (!$articles) { echo '<p class="empty">Публикаций пока нет.</p>'; return; }
+    echo '<div class="cards">';
+    foreach($articles as $a){
+        echo '<article class="card">';
+        if(image_url($a['cover'])) echo '<a href="'.h(url('article',$a['slug'])).'"><img loading="lazy" src="'.h($a['cover']).'" alt="'.h($a['title']).'"></a>';
+        echo '<div class="card-text">';
+        if ($a['rubric_slug']!==null) echo '<a class="rubric" href="'.h(url('rubric',$a['rubric_slug'])).'">'.h($a['rubric_title']).'</a>';
+        echo '<h2><a href="'.h(url('article',$a['slug'])).'">'.h($a['title']!==''?$a['title']:'Без заголовка').'</a></h2>';
+        if ($a['lead']!=='') echo '<p>'.h($a['lead']).'</p>';
+        echo '<small>';
+        if ($a['author_slug']!==null) echo '<a href="'.h(url('author',$a['author_slug'])).'">'.h($a['author_name']).'</a> · ';
+        echo h(substr($a['date'],0,10)).'</small></div></article>';
+    }
+    echo '</div>';
+}
+try {
+    $db=db();
+    $rubrics=rows($db,'SELECT * FROM rubrics ORDER BY sort_order,id');
+    $base="SELECT a.*, r.title rubric_title,r.slug rubric_slug,u.name author_name,u.slug author_slug FROM articles a LEFT JOIN rubrics r ON r.id=a.rub_id LEFT JOIN authors u ON u.id=a.author_id WHERE a.status='published' AND a.`date`<=UTC_TIMESTAMP()";
+    $kind='home'; $slug=''; $entry=null; $articles=[]; $title='Русь'; $lead='Децентрализованная автономная организация Русь';
+    foreach(['article','rubric','author'] as $k) if(isset($_GET[$k])) { $kind=$k; $slug=is_string($_GET[$k])?$_GET[$k]:''; break; }
+    if ($kind==='article') {
+        $entry=rows($db,$base.' AND a.slug=?',[$slug])[0]??null;
+        if($entry){$title=$entry['title']!==''?$entry['title']:'Русь';$lead=$entry['lead'];}
+    } elseif ($kind==='rubric'||$kind==='author') {
+        $table=$kind==='rubric'?'rubrics':'authors';
+        $entry=rows($db,'SELECT * FROM '.$table.' WHERE slug=?',[$slug])[0]??null;
+        if($entry){$title=$entry[$kind==='rubric'?'title':'name'];$lead=$entry[$kind==='rubric'?'description':'bio']??'';}
+        if($entry) $articles=rows($db,$base.($kind==='rubric'?' AND a.rub_id=?':' AND a.author_id=?').' ORDER BY a.`date` DESC,a.id DESC LIMIT 50',[$entry['id']]);
+    } else $articles=rows($db,$base.' ORDER BY a.`date` DESC,a.id DESC LIMIT 24');
+    if($kind!=='home'&&!$entry){http_response_code(404);$title='Страница не найдена';$lead='';}
+} catch(Throwable $e){http_response_code(503);exit('Портал временно недоступен.');}
+?><!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=h($title)?></title><meta name="description" content="<?=h($lead)?>"><meta property="og:title" content="<?=h($title)?>"><meta property="og:description" content="<?=h($lead)?>"><meta property="og:site_name" content="Русь"><meta property="og:type" content="<?=$kind==='article'&&$entry?'article':'website'?>"><link rel="icon" type="image/svg+xml" href="rus-favicon.svg?v=4"><link rel="stylesheet" href="style.css?v=3"></head><body>
+<header><div class="wrap head"><a class="brand" href="./"><img src="rus-logo.svg?v=4" alt="Русь" width="172" height="52"></a><nav aria-label="Рубрики"><?php foreach($rubrics as $r): if($r['parent_id']===null):?><a href="<?=h(url('rubric',$r['slug']))?>"><?=h($r['title'])?></a><?php endif; endforeach;?></nav><a class="core-link" href="https://core.daorus.org/">Ядро ДАО</a></div></header>
+<main class="wrap">
+<?php if($kind==='home'):?>
+<?php cards($articles);?>
+<?php elseif(!$entry):?><h1>Страница не найдена</h1><a href="./">На главную</a>
+<?php elseif($kind==='article'):?>
+<article class="reading"><?php if($entry['rubric_slug']!==null):?><a class="rubric" href="<?=h(url('rubric',$entry['rubric_slug']))?>"><?=h($entry['rubric_title'])?></a><?php endif;?><?php if($entry['title']!==''):?><h1><?=h($entry['title'])?></h1><?php endif;?><?php if($entry['lead']!==''):?><p class="lead"><?=h($entry['lead'])?></p><?php endif;?><p class="byline"><?php if($entry['author_slug']!==null):?><a href="<?=h(url('author',$entry['author_slug']))?>"><?=h($entry['author_name'])?></a> · <?php endif;?><?=h(substr($entry['date'],0,10))?></p><?php if((int)($entry['show_cover']??1)===1 && image_url($entry['cover'])):?><img class="cover" src="<?=h($entry['cover'])?>" alt="<?=h($entry['title'])?>"><?php endif;?><div class="article-body"><?=clean_html($entry['content'])?></div></article>
+<?php else:?><h1><?=h($title)?></h1><p class="lead"><?=h($lead)?></p><?php if($kind==='author'&&image_url($entry['avatar'])):?><img class="avatar" src="<?=h($entry['avatar'])?>" alt="<?=h($entry['name'])?>"><?php endif;?><?php if($kind==='rubric'):?><nav class="subrubrics"><?php foreach($rubrics as $r): if((int)$r['parent_id']===(int)$entry['id']):?><a href="<?=h(url('rubric',$r['slug']))?>"><?=h($r['title'])?></a><?php endif; endforeach;?></nav><?php endif;?><?php cards($articles);endif;?>
+</main><footer><div class="wrap footer-inner"><a href="./"><img src="rus-logo.svg?v=4" alt="Русь"></a><span>Децентрализованная автономная организация Русь</span></div></footer></body></html>

@@ -1,0 +1,33 @@
+name: Portal publication
+on:
+  push:
+    branches:
+      - 'portal-outbox-*'
+    paths:
+      - 'portal-outbox.json'
+permissions:
+  contents: read
+jobs:
+  deliver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Read outbox from triggering commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/contents/portal-outbox.json?ref=$SHA" --jq .content | base64 -d > /tmp/portal-outbox.json
+      - name: Deliver and verify
+        env:
+          PORTAL_KEY: ${{ secrets.PORTAL_PUBLISH_KEY }}
+        run: python3 scripts/portal-outbox.py /tmp/portal-outbox.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portal-receipt
+          path: /tmp/portal-receipt.json
+          retention-days: 7

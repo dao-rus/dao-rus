@@ -1,0 +1,64 @@
+-- Structure only, captured from HostiMan on 2026-12-06. No rows or counters.
+CREATE TABLE `rubrics` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `title` varchar(255) NOT NULL,
+  `parent_id` int unsigned DEFAULT NULL,
+  `sort_order` int NOT NULL DEFAULT '0',
+  `slug` varchar(191) NOT NULL,
+  `description` text,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `slug` (`slug`),
+  KEY `idx_rubrics_parent_order` (`parent_id`,`sort_order`,`id`),
+  CONSTRAINT `fk_rubrics_parent` FOREIGN KEY (`parent_id`) REFERENCES `rubrics` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `authors` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `name` varchar(255) NOT NULL,
+  `slug` varchar(191) NOT NULL,
+  `bio` text,
+  `avatar` varchar(512) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `slug` (`slug`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `articles` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `title` varchar(255) NOT NULL,
+  `lead` text NOT NULL,
+  `rub_id` int unsigned DEFAULT NULL,
+  `author_id` int unsigned DEFAULT NULL,
+  `content` mediumtext NOT NULL,
+  `date` datetime DEFAULT NULL COMMENT 'Publication time in UTC',
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `slug` varchar(191) NOT NULL,
+  `cover` varchar(512) DEFAULT NULL,
+  `status` enum('draft','published') NOT NULL DEFAULT 'draft',
+  `show_cover` tinyint(1) NOT NULL DEFAULT '1',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `slug` (`slug`),
+  KEY `idx_articles_public` (`status`,`date`,`id`),
+  KEY `idx_articles_rubric` (`rub_id`,`status`,`date`,`id`),
+  KEY `idx_articles_author` (`author_id`,`status`,`date`,`id`),
+  CONSTRAINT `fk_articles_author` FOREIGN KEY (`author_id`) REFERENCES `authors` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_articles_rubric` FOREIGN KEY (`rub_id`) REFERENCES `rubrics` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `chk_articles_publish_date` CHECK (((`status` <> _utf8mb4'published') or (`date` is not null)))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `media` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `path` varchar(191) NOT NULL,
+  `title` varchar(255) NOT NULL,
+  `alt` varchar(255) NOT NULL DEFAULT '',
+  `date` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `path` (`path`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `portal_operations` (
+  `operation_id` varchar(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `payload_hash` char(64) CHARACTER SET ascii COLLATE ascii_general_ci NOT NULL,
+  `response_json` text NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`operation_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
