@@ -55,3 +55,5 @@ footer{margin-top:42px;padding:32px 0;font-size:14px}
 @media(max-width:600px){.head{align-items:flex-start;flex-direction:column;gap:12px}.brand img{width:145px}.cards,.code ol{grid-template-columns:1fr}.code li{border-right:0;border-bottom:1px solid var(--rule);padding:14px 0}.code li:last-child{border-bottom:0}.wrap{padding-left:16px;padding-right:16px}nav{gap:12px}.hero{padding:30px 22px}.reading{margin:28px auto}.article-body{font-size:18px}.footer-inner{align-items:flex-start;flex-direction:column}}
 
 figure[data-width]{margin:1em auto;max-width:100%}figure[data-width="25"]{width:25%}figure[data-width="50"]{width:50%}figure[data-width="75"]{width:75%}figure[data-width="100"]{width:100%}figure[data-align="left"]{margin-left:0;margin-right:auto}figure[data-align="right"]{margin-right:0;margin-left:auto}figure[data-align="center"]{margin-left:auto;margin-right:auto}figure[data-width] img{display:block;width:100%;height:auto}figcaption{text-align:center;font-size:.85em;color:#646b70;margin-top:.4em;overflow-wrap:anywhere}@media(max-width:600px){figure[data-width]{width:100%}}
+
+/* Design deployment smoke check 2026-12-06. */
