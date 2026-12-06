@@ -1,0 +1,21 @@
+name: Portal design verification
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/portal/deploy/design-release.json'
+permissions:
+  contents: read
+concurrency:
+  group: portal-design-verification
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify published stylesheets
+        run: python3 apps/portal/deploy/verify-design.py
