@@ -20,7 +20,28 @@ if (isset($_SESSION['last']) && time()-$_SESSION['last']>3600) { $_SESSION=[]; s
 $authFile=PRIVATE_DIR.'/admin.php';
 $auth=is_file($authFile)?require $authFile:[];
 $error=''; $method=$_SERVER['REQUEST_METHOD'];
-if ($method==='POST') check_csrf();
+function media_api_error(int $status,string $code,string $message): never {
+    header('Content-Type: application/json; charset=UTF-8');
+    http_response_code($status);
+    echo json_encode(['code'=>$code,'error'=>$message],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+    exit;
+}
+$mediaApi=($_GET['section']??'')==='media' && isset($_GET['api']);
+if ($mediaApi) {
+    if (empty($_SESSION['admin'])) media_api_error(401,'session_expired','Сеанс редактора истёк. Войдите в админку в другой вкладке и повторите загрузку, не закрывая статью.');
+    if ($method==='POST') {
+        $limit=ini_parse_quantity((string)ini_get('post_max_size'));
+        if ($limit>0 && (int)($_SERVER['CONTENT_LENGTH']??0)>$limit) media_api_error(413,'too_large','Файл превышает лимит загрузки сервера.');
+        if (!is_string($_POST['csrf']??null) || !hash_equals(csrf(),$_POST['csrf'])) media_api_error(403,'csrf','Защитный код устарел. Повторите загрузку.');
+    }
+    $_SESSION['last']=time();
+    if ($method==='GET' && isset($_GET['csrf'])) {
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode(['csrf'=>csrf()],JSON_THROW_ON_ERROR);
+        exit;
+    }
+}
+if ($method==='POST' && !$mediaApi) check_csrf();
 if ($method==='POST' && ($_POST['action']??'')==='logout') {
     $_SESSION=[]; session_regenerate_id(true); header('Location: /admin/'); exit;
 }
@@ -40,7 +61,7 @@ if ($method==='POST' && ($_POST['action']??'')==='login' && empty($_SESSION['adm
     if (!empty($_SESSION['admin'])) { header('Location: /admin/'); exit; }
 }
 function page_top(string $title): void {
-    echo '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).' — Русь</title><link rel="stylesheet" href="style.css?v=media1"><script defer src="editor.js?v=links1"></script></head><body><header><strong>РУСЬ · Редакция</strong>';
+    echo '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).' — Русь</title><link rel="stylesheet" href="style.css?v=media1"><script defer src="editor.js?v=media-auth2"></script></head><body><header><strong>РУСЬ · Редакция</strong>';
     if (!empty($_SESSION['admin'])) echo '<nav><a href="?section=rubrics">Рубрики</a><a href="?section=authors">Авторы</a><a href="?section=articles">Материалы</a><a href="?section=media">Медиа</a><a href="?section=settings">Настройки сайта</a><form method="post"><input type="hidden" name="csrf" value="'.h(csrf()).'"><button name="action" value="logout">Выйти</button></form></nav>';
     echo '</header><main><h1>'.h($title).'</h1>';
 }
@@ -55,7 +76,7 @@ if (empty($_SESSION['admin'])) {
 $_SESSION['last']=time();
 $section=$_GET['section']??'articles';
 if ($section==='media') {
-    try { $db=db(); } catch(Throwable $e) { http_response_code(503); exit('База данных недоступна.'); }
+    try { $db=db(); } catch(Throwable $e) { if($mediaApi)media_api_error(503,'db_unavailable','База данных недоступна.'); http_response_code(503); exit('База данных недоступна.'); }
     media_route($db,$method);
 }
 if ($section==='settings') {

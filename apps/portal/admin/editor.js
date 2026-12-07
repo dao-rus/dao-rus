@@ -8,10 +8,19 @@ function remember(){if(!editor)return;const s=getSelection();if(s.rangeCount&&ed
 function restore(){editor.focus();const s=getSelection();s.removeAllRanges();if(saved&&editor.contains(saved.commonAncestorContainer))s.addRange(saved);else{const r=document.createRange();r.selectNodeContents(editor);r.collapse(false);s.addRange(r)}}
 async function api(params={},data=null){
   const u=new URL('/admin/',location.origin);u.searchParams.set('section','media');u.searchParams.set('api','1');Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,v));
-  const r=await fetch(u,{method:data?'POST':'GET',body:data});const j=await r.json();if(!r.ok)throw Error(j.error||'Ошибка медиатеки');return j;
+  const r=await fetch(u,{method:data?'POST':'GET',body:data,credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
+  if(r.status===401)throw Error('Сеанс редактора истёк. Войдите в админку в другой вкладке и повторите загрузку. Не закрывайте статью.');
+  if(r.status===413)throw Error('Файл слишком большой для загрузки.');
+  if(!(r.headers.get('content-type')||'').includes('application/json'))throw Error(r.status===403?'Защитный код устарел. Повторите загрузку после входа в админку.':'Сервер медиатеки вернул неожиданный ответ (HTTP '+r.status+').');
+  let j;try{j=await r.json()}catch{throw Error('Некорректный ответ медиатеки.')}
+  if(!r.ok)throw Error(j.error||'Ошибка медиатеки (HTTP '+r.status+')');return j;
 }
 async function upload(file){
-  const d=new FormData();d.append('action','upload');d.append('csrf',form.elements.csrf.value);d.append('image',file);return api({},d);
+  if(file.size>10*1024*1024)throw Error('Файл превышает 10 МБ.');
+  const {csrf}=await api({csrf:1});
+  if(typeof csrf!=='string'||!csrf)throw Error('Не удалось получить защитный код.');
+  document.querySelectorAll('input[name=csrf]').forEach(n=>n.value=csrf);
+  const d=new FormData();d.append('action','upload');d.append('csrf',csrf);d.append('image',file);return api({},d);
 }
 const dlg=el('dialog');dlg.className='media-dialog';
 const heading=el('h2','Медиатека'), close=el('button','Закрыть'), uploadInput=el('input'), query=el('input'), find=el('button','Найти'), results=el('div'), status=el('p'), prev=el('button','Назад'), next=el('button','Далее');
