@@ -7,17 +7,21 @@ header('Content-Type: application/json; charset=UTF-8');
 header('Cache-Control: no-store');
 header('X-Robots-Tag: noindex, nofollow');
 header('X-Content-Type-Options: nosniff');
+$localPull=PHP_SAPI==='cli' && ($argv[1]??'')==='--pull';
 function respond(int $code,array $body): never {
     http_response_code($code);
     echo json_encode($body,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
-    exit;
+    exit(PHP_SAPI==='cli' && $code>=400 ? 1 : 0);
 }
+if (PHP_SAPI==='cli' && !$localPull) respond(403,['error'=>'CLI mode required']);
+if (!$localPull) {
 if (empty($_SERVER['HTTPS']) || $_SERVER['HTTPS']==='off') respond(403,['error'=>'HTTPS required']);
 $key=$_SERVER['HTTP_X_PORTAL_KEY']??'';
 $file=PRIVATE_DIR.'/publish-key.sha256';
 $hash=is_file($file)?trim((string)file_get_contents($file)):'';
 if (!preg_match('/^[a-f0-9]{64}$/D',$hash)||!is_string($key)||strlen($key)!==64||!hash_equals($hash,hash('sha256',$key))) respond(401,['error'=>'Unauthorized']);
 if ($_SERVER['REQUEST_METHOD']!=='POST') respond(405,['error'=>'POST required']);
+}
 function strfield(array $a,string $k,int $max,string $default=''): string {
     $v=$a[$k]??$default;
     if(!is_string($v)||!mb_check_encoding($v,'UTF-8')||mb_strlen($v)>$max) throw new InvalidArgumentException('Invalid '.$k);
@@ -45,7 +49,7 @@ try {
     $multipart=str_starts_with($_SERVER['CONTENT_TYPE']??'','multipart/form-data');
     if($multipart){$a=$_POST;}
     else {
-        $raw=file_get_contents('php://input',false,null,0,2000001);
+        $raw=file_get_contents($localPull?'php://stdin':'php://input',false,null,0,2000001);
         if(strlen($raw)>2000000)respond(413,['error'=>'Payload too large']);
         $a=json_decode($raw,true,32,JSON_THROW_ON_ERROR);
     }
@@ -66,9 +70,15 @@ try {
         respond(200,json_decode($r,true,32,JSON_THROW_ON_ERROR));
     }
     if(!in_array($action,['create_article','update_article','publish_article','unpublish_article','upload_media'],true))throw new InvalidArgumentException('Unknown action');
+    if($localPull && $action==='upload_media') {
+        $image=$argv[2]??'';
+        if(!is_file($image)||is_link($image)||filesize($image)>10*1024*1024)throw new InvalidArgumentException('Local image missing or too large');
+        $_FILES['image']=['tmp_name'=>$image,'size'=>filesize($image),'error'=>UPLOAD_ERR_OK,'name'=>'image'];
+        $multipart=true;
+    }
     if($multipart!==($action==='upload_media'))throw new InvalidArgumentException('Wrong content type');
     if($action==='upload_media'){
-        if(!isset($_FILES['image']['tmp_name'])||!is_uploaded_file($_FILES['image']['tmp_name']))throw new InvalidArgumentException('Image required');
+        if(!isset($_FILES['image']['tmp_name'])||(!$localPull&&!is_uploaded_file($_FILES['image']['tmp_name'])))throw new InvalidArgumentException('Image required');
         $a['_image_sha256']=hash_file('sha256',$_FILES['image']['tmp_name']);
     }
     ksort($a);$digest=hash('sha256',json_encode($a,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR));
@@ -79,7 +89,7 @@ try {
         $db->commit();respond(200,json_decode($old['response_json'],true,32,JSON_THROW_ON_ERROR));
     }
     if($action==='upload_media'){
-        $result=['media'=>media_upload($db,$_FILES['image'],strfield($a,'title',255),strfield($a,'alt',255))];
+        $result=['media'=>media_upload($db,$_FILES['image'],strfield($a,'title',255),strfield($a,'alt',255),$localPull)];
     } else {
         $create=$action==='create_article';
         $slug=strfield($a,'slug',191);

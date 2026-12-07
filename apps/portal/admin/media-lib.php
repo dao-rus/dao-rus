@@ -28,9 +28,9 @@ function media_meta(mixed $v): string {
     if(!is_string($v)||!mb_check_encoding($v,'UTF-8')||mb_strlen($v)>255) throw new InvalidArgumentException('Название и ALT — до 255 символов.');
     return trim($v);
 }
-function media_upload(PDO $db,array $f,string $title='',string $alt=''): array {
+function media_upload(PDO $db,array $f,string $title='',string $alt='',bool $trustedLocal=false): array {
     $title=media_meta($title); $alt=media_meta($alt);
-    if(($f['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK||!is_uploaded_file($f['tmp_name'])||$f['size']>10*1024*1024) throw new InvalidArgumentException('Изображение не загружено или превышает 10 МБ.');
+    if(($f['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK||(!(PHP_SAPI==='cli'&&$trustedLocal&&is_file($f['tmp_name'])&&!is_link($f['tmp_name']))&&!is_uploaded_file($f['tmp_name']))||$f['size']>10*1024*1024) throw new InvalidArgumentException('Изображение не загружено или превышает 10 МБ.');
     if($title==='') $title=mb_substr(pathinfo(basename($f['name']),PATHINFO_FILENAME),0,255);
     $im=media_decode($f['tmp_name']); $dir=media_dir();
     if(!is_dir($dir)&&!mkdir($dir,0755,true)) throw new RuntimeException('Upload directory');
