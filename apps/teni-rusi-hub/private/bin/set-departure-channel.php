@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 // Sets departure_channel_id in the private config.php: the closed channel (the departure list of
-// the DAO) where the bot adds one line for every person who leaves the hub group.
+// the DAO) where the bot posts voluntary departures from the DAO chat (key dao) only.
 // Usage: set-departure-channel.php <channel_id>   (the number, -100..., not the @name: the channel is closed)
 // The bot must be an administrator of the channel with the right to post. A test line is sent first;
 // the configuration is written only if Telegram accepted it. Prints no configuration values.
@@ -16,7 +16,7 @@ if (!preg_match('/^-100[0-9]{6,13}$/D', $raw)) {
 try {
     $file = dirname(__DIR__) . '/config.php';
     $c = \TeniRusi\configuration();
-    $sent = (new \TeniRusi\Telegram($c['bot_token']))->call('sendMessage', ['chat_id' => $raw, 'text' => 'Проверка: сюда бот будет записывать ушедших из группы.']);
+    $sent = (new \TeniRusi\Telegram($c['bot_token']))->call('sendMessage', ['chat_id' => $raw, 'text' => 'Проверка: сюда бот будет записывать добровольные выходы из чата ДАО Русь.']);
     if (empty($sent['ok'])) throw new RuntimeException('Telegram did not accept a message to that channel (is the bot an administrator with the right to post?)');
     $c['departure_channel_id'] = $raw;
     $tmp = tempnam(dirname($file), '.teni-departure-');

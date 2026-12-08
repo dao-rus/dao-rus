@@ -22,7 +22,7 @@ final class Hub
         $this->clock = $clock ?? static fn(): int => time();
         // Only the hub group gets summaries of reputation changes (decision of 25 Nov 2026); other chats stay silent.
         $this->reputation = new Reputation($db, $config, $this->clock, true);
-        $this->community = new Community($db, $bot, $config, $this->clock);
+        $this->community = new Community($db, $bot, array_merge($config, ['departure_channel_id' => null]), $this->clock);
         $this->vote = new Vote($db, $bot, $config, $this->clock, $this->community);
         $this->network = new Network($db, $bot, $config, $this->clock, $this->community);
         foreach (($config['extra_groups'] ?? []) as $e) {
@@ -30,6 +30,7 @@ final class Hub
                 !is_string($e['chat_id'] ?? null) || !preg_match('/^-100[0-9]{6,13}$/D', $e['chat_id']) || $e['chat_id'] === $config['chat_id'] ||
                 !is_string($e['key'] ?? null) || !preg_match('/^[a-z]{2,16}$/D', $e['key'])) continue;
             $gc = array_merge($config, ['hub_id' => $e['hub_id'], 'chat_id' => $e['chat_id'], 'group_only' => true,
+                'departure_channel_id' => $e['key'] === 'dao' ? ($config['departure_channel_id'] ?? null) : null,
                 // The chat with key «dao» is the DAO itself; «Покинул чат» (the old default) is read as that.
                 'left_label' => is_string($e['left_label'] ?? null) && !($e['key'] === 'dao' && $e['left_label'] === 'Покинул чат') ? $e['left_label']
                     : ($e['key'] === 'dao' ? 'Покинул ДАО Русь' : 'Покинул чат')]);
