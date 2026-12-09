@@ -28,3 +28,5 @@ __pycache__/
 /portal-preview/
 *.zip
 *.tar
+
+/join-page.json

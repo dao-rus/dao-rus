@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__.'/lib.php';
 require __DIR__.'/site-settings.php';
+require __DIR__.'/join-page.php';
 require __DIR__.'/media-lib.php';
 require __DIR__.'/media-ui.php';
 ini_set('display_errors','0');
@@ -62,7 +63,7 @@ if ($method==='POST' && ($_POST['action']??'')==='login' && empty($_SESSION['adm
 }
 function page_top(string $title): void {
     echo '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).' — Русь</title><link rel="stylesheet" href="style.css?v=media1"><script defer src="editor.js?v=media-auth2"></script></head><body><header><strong>РУСЬ · Редакция</strong>';
-    if (!empty($_SESSION['admin'])) echo '<nav><a href="?section=rubrics">Рубрики</a><a href="?section=authors">Авторы</a><a href="?section=articles">Материалы</a><a href="?section=media">Медиа</a><a href="?section=settings">Настройки сайта</a><form method="post"><input type="hidden" name="csrf" value="'.h(csrf()).'"><button name="action" value="logout">Выйти</button></form></nav>';
+    if (!empty($_SESSION['admin'])) echo '<nav><a href="?section=rubrics">Рубрики</a><a href="?section=authors">Авторы</a><a href="?section=articles">Материалы</a><a href="?section=media">Медиа</a><a href="?section=join">Вступить в ДАО</a><a href="?section=settings">Настройки сайта</a><form method="post"><input type="hidden" name="csrf" value="'.h(csrf()).'"><button name="action" value="logout">Выйти</button></form></nav>';
     echo '</header><main><h1>'.h($title).'</h1>';
 }
 function bottom(): void { echo '</main><footer>Децентрализованная автономная организация Русь</footer></body></html>'; }
@@ -78,6 +79,24 @@ $section=$_GET['section']??'articles';
 if ($section==='media') {
     try { $db=db(); } catch(Throwable $e) { if($mediaApi)media_api_error(503,'db_unavailable','База данных недоступна.'); http_response_code(503); exit('База данных недоступна.'); }
     media_route($db,$method);
+}
+if ($section==='join') {
+    $values=['title'=>'Вступить в ДАО','body'=>'']; $error='';
+    try{
+        $values=join_page();
+        if($method==='POST' && ($_POST['action']??'')==='save-join'){
+            foreach(['title','body'] as $k)if(is_string($_POST[$k]??null))$values[$k]=$_POST[$k];
+            save_join_page($_POST);
+            header('Location: ?section=join&saved=1');exit;
+        }
+    }catch(InvalidArgumentException $e){$error=$e->getMessage();}
+    catch(Throwable $e){$error='Не удалось прочитать или сохранить страницу.';}
+    page_top('Страница вступления в ДАО');
+    if($error)echo '<p class="error">'.h($error).'</p>';
+    elseif(isset($_GET['saved']))echo '<p role="status">Страница сохранена.</p>';
+    echo '<p><a href="/?page=join" target="_blank" rel="noopener">Открыть страницу на сайте</a></p>';
+    echo '<form method="post" class="panel"><input type="hidden" name="csrf" value="'.h(csrf()).'"><label>Заголовок<input name="title" maxlength="255" required value="'.h($values['title']).'"></label><label>Текст<textarea name="body" rows="20" maxlength="50000">'.h($values['body']).'</textarea></label><p>Разделяйте абзацы пустой строкой. Подзаголовок: ## Название. Ссылки: обычный URL или [текст ссылки](https://...). Сохранение сразу обновляет публичную страницу.</p><button name="action" value="save-join">Сохранить</button></form>';
+    bottom();exit;
 }
 if ($section==='settings') {
     $values=['slogan'=>'','subtitle'=>'']; $error='';
