@@ -1,9 +1,9 @@
 <?php
 declare(strict_types=1);
-function analytics_table(string $title,array $rows,callable $label): void {
+function analytics_table(string $title,array $rows,callable $label,string $metric='Просмотры'): void {
     echo '<section><h2>'.h($title).'</h2>';
     if(!$rows){echo '<p>Пока нет данных.</p></section>';return;}
-    echo '<div class="table-wrap"><table><thead><tr><th>Название</th><th>Просмотры</th></tr></thead><tbody>';
+    echo '<div class="table-wrap"><table><thead><tr><th>Название</th><th>'.h($metric).'</th></tr></thead><tbody>';
     foreach($rows as $r)echo '<tr><td>'.h($label($r['value'])).'</td><td>'.h($r['n']).'</td></tr>';
     echo '</tbody></table></div></section>';
 }
@@ -42,13 +42,16 @@ function analytics_admin(): never {
             $t=$q->fetchColumn();return is_string($t)&&$t!==''?$t:'Материал №'.$m[2];
         };
         echo '<div class="analytics-groups">';
+        analytics_table('Внешние источники переходов',$g['referrer'],fn($v)=>$v==='unknown'?'Прямой / неизвестный':$v,'Переходы');
+        analytics_table('Страницы входа (первые за сутки)',$g['entry'],$name,'Входы');
+        analytics_table('UTM-метки (источник / канал / кампания)',$g['campaign'],fn($v)=>$v,'Переходы');
         analytics_table('Популярные материалы',$g['article'],$name);
         analytics_table('Популярные рубрики',$g['rubric'],$name);
         analytics_table('Источники переходов',$g['source'],fn($v)=>$labels[$v]??$v);
         analytics_table('Устройства',$g['device'],fn($v)=>$labels[$v]??$v);
         analytics_table('География (код страны)',$g['country'],fn($v)=>$labels[$v]??$v);
         analytics_table('Популярные страницы',$g['page'],$name);
-        echo '</div><p>Счётчик учитывает видимые страницы при включённом JavaScript, исключает известные роботы, предпросмотр, браузеры с cookie редакции и запросы с DNT/GPC. Посетитель — приблизительное дневное сочетание IP и браузера, без хранения исходных значений в базе статистики. За несколько дней один человек может считаться повторно. Источники и география могут быть неизвестны. Клик в Приёмную не означает вступление. История начинается с подключения счётчика; журналы прошлых дней не смешиваются с ней.</p>';
+        echo '</div><p>Счётчик учитывает видимые страницы при включённом JavaScript, исключает известные роботы, предпросмотр, браузеры с cookie редакции и запросы с DNT/GPC. Посетитель — приблизительное дневное сочетание IP и браузера, без хранения исходных значений в базе статистики. За несколько дней один человек может считаться повторно. Источники и география могут быть неизвестны. Внешний источник — домен и безопасный путь, если браузер его передал; параметры и фрагменты не сохраняются. Страница входа — первый учтённый просмотр посетителя за сутки. UTM: utm_source, utm_medium, utm_campaign (латиница, цифры, дефис, точка, подчёркивание, до 64 символов; только публичные названия, без персональных данных). Новые отчёты собираются с момента обновления. Пример: https://daorus.org/?utm_source=pramayademokratia&amp;utm_medium=telegram&amp;utm_campaign=portal. Клик в Приёмную не означает вступление. История начинается с подключения счётчика; журналы прошлых дней не смешиваются с ней.</p>';
     }catch(Throwable $e){echo '<p class="error">Статистика временно недоступна.</p>';error_log('Portal analytics report failed: '.get_class($e));}
     bottom();exit;
 }

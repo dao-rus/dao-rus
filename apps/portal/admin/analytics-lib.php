@@ -22,6 +22,28 @@ function analytics_device(string $ua): string {
 function analytics_source(mixed $v): string {
     return is_string($v)&&in_array($v,['direct','internal','telegram','search','social','daorus','other'],true)?$v:'direct';
 }
+function analytics_referrer(mixed $v): string {
+    if(!is_string($v)||strlen($v)>1024||preg_match('/[\x00-\x20\x7f]/',$v))return '';
+    $u=parse_url($v);
+    if(!is_array($u)||!in_array(strtolower($u['scheme']??''),['http','https'],true)||isset($u['user'])||isset($u['pass']))return '';
+    $host=strtolower($u['host']??'');
+    if(strlen($host)>253||!preg_match('/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/D',$host))return '';
+    if(in_array($host,['daorus.org','www.daorus.org','dao.h1n.ru','www.dao.h1n.ru'],true))return '';
+    // Keep only ordinary public paths; omit queries, fragments and potentially sensitive paths.
+    $path=$u['path']??'';
+    if(strlen($path)>220||!preg_match('~^/[a-zA-Z0-9._/\~-]*$~D',$path)||preg_match('~(?:^|/)(?:login|signin|auth|oauth|reset|invite|token|account|private|admin|callback|joinchat)(?:/|$)|[a-zA-Z0-9_-]{33,}|/\+~i',$path))$path='';
+    return $host.rtrim($path,'/');
+}
+function analytics_utm(mixed $v): string {
+    return is_string($v)&&preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/D',$v)?strtolower($v):'';
+}
+function analytics_campaign(mixed $v): string {
+    if(!is_array($v))return '';
+    $source=analytics_utm($v['source']??null);
+    if($source==='')return '';
+    $medium=analytics_utm($v['medium']??null);$campaign=analytics_utm($v['campaign']??null);
+    return $source.($medium!==''?' / '.$medium:'').($campaign!==''?' / '.$campaign:'');
+}
 function analytics_country(array $server): string {
     $v=$server['GEOIP_COUNTRY_CODE']??$server['GEOIP2_COUNTRY_CODE']??'';
     return is_string($v)&&preg_match('/^[A-Z]{2}$/D',$v)?$v:'unknown';
@@ -37,7 +59,7 @@ function analytics_page_valid(string $page,?PDO $editorial=null): bool {
 function analytics_prune(PDO $a,string $day): void {
     foreach(['daily_keys','daily_clients'] as $table){$q=$a->prepare('DELETE FROM '.$table.' WHERE day<?');$q->execute([$day]);}
 }
-function analytics_record(PDO $a,string $day,string $ip,string $ua,string $event,string $page,string $source,string $country): bool {
+function analytics_record(PDO $a,string $day,string $ip,string $ua,string $event,string $page,string $source,string $country,mixed $referrer=null,mixed $utm=null): bool {
     if(!filter_var($ip,FILTER_VALIDATE_IP)||analytics_bot($ua)||!in_array($event,['view','entrance'],true)||($event==='entrance'&&$page!=='join'))return false;
     $a->exec('BEGIN IMMEDIATE');
     try{
@@ -54,7 +76,13 @@ function analytics_record(PDO $a,string $day,string $ip,string $ua,string $event
         $q->execute([$day,$view,$new,(int)($view&&$page==='join'),(int)($event==='entrance')]);
         if($view){
             $q=$a->prepare('INSERT INTO breakdown(day,dimension,value,views) VALUES (?,?,?,1) ON CONFLICT(day,dimension,value) DO UPDATE SET views=views+1');
-            foreach(['page'=>$page,'source'=>analytics_source($source),'device'=>analytics_device($ua),'country'=>$country] as $dim=>$value)$q->execute([$day,$dim,$value]);
+            $dimensions=['page'=>$page,'source'=>analytics_source($source),'device'=>analytics_device($ua),'country'=>$country];
+            $ref=analytics_referrer($referrer);$campaign=analytics_campaign($utm);
+            if($ref!=='')$dimensions['referrer']=$ref;
+            elseif($source==='direct')$dimensions['referrer']='unknown';
+            if($new)$dimensions['entry']=$page;
+            if($campaign!=='')$dimensions['campaign']=$campaign;
+            foreach($dimensions as $dim=>$value)$q->execute([$day,$dim,$value]);
         }
         $a->exec('COMMIT');return true;
     }catch(Throwable $e){$a->exec('ROLLBACK');throw $e;}
@@ -70,7 +98,7 @@ function analytics_report(PDO $a,int $days,string $today): array {
     }
     $groups=[];
     $q=$a->prepare('SELECT value,SUM(views) n FROM breakdown WHERE day BETWEEN ? AND ? AND dimension=? GROUP BY value ORDER BY n DESC,value LIMIT 30');
-    foreach(['page','source','device','country'] as $dim){$q->execute([$start,$today,$dim]);$groups[$dim]=$q->fetchAll();}
+    foreach(['page','source','device','country','referrer','entry','campaign'] as $dim){$q->execute([$start,$today,$dim]);$groups[$dim]=$q->fetchAll();}
     $q=$a->prepare("SELECT value,SUM(views) n FROM breakdown WHERE day BETWEEN ? AND ? AND dimension='page' AND value LIKE ? GROUP BY value ORDER BY n DESC,value LIMIT 15");
     foreach(['article','rubric'] as $dim){$q->execute([$start,$today,$dim.':%']);$groups[$dim]=$q->fetchAll();}
     return ['start'=>$start,'end'=>$today,'daily'=>$series,'sum'=>$sum,'groups'=>$groups];
