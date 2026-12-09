@@ -47,3 +47,7 @@
 ## Посещаемость
 
 `install-analytics.php` устанавливает отдельную локальную SQLite-базу на сервере (PRIVATE_DIR/analytics.sqlite, без изменений схемы MySQL). Нужен PHP PDO SQLite. Счётчик в публичном шаблоне и `public/analytics.js`; сборщик `admin/analytics-collect.php`, отчёт `admin/?section=analytics` доступен только редактору. Сначала установить схему, затем выложить новые файлы и шаблоны. Данные и резервные копии SQLite держать вне webroot и Git. Установка повторяемая, не обнуляет историю. См. AGENTS.md и tests/analytics-test.php.
+
+## SEO
+
+`admin/seo.php` формирует метаданные и canonical из действующих полей, а `refresh-seo.php` (CLI) генерирует robots.txt и sitemap.xml из опубликованных материалов, рубрик, авторов и постоянной страницы вступления. Размещать генератор с admin/lib.php и admin/seo.php вне webroot; `PORTAL_PRIVATE_DIR=<private> php <seo-dir>/refresh-seo.php <webroot>`. Cron каждые 5 минут, файлы обновляются атомарно. Проверка: tests/seo-test.php. Технический origin https://dao.h1n.ru действует до успешной проверки сертификата и содержимого https://daorus.org, после чего установить приватный seo-origin.txt и немедленно регенерировать файлы. Подробности в AGENTS.md.

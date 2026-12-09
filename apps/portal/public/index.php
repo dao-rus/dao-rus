@@ -4,6 +4,7 @@ declare(strict_types=1);
 $adminDir=is_file(__DIR__.'/admin/lib.php')?__DIR__.'/admin':__DIR__.'/../admin';
 require $adminDir.'/lib.php';
 require $adminDir.'/join-page.php';
+require $adminDir.'/seo.php';
 ini_set('display_errors','0');
 header('Content-Type: text/html; charset=UTF-8');
 if (!is_file(__DIR__.'/admin/lib.php')) header('X-Robots-Tag: noindex, nofollow');
@@ -59,8 +60,10 @@ try {
     }
     if($kind!=='home'&&!$entry){http_response_code(404);$title='Страница не найдена';$lead='';}
 } catch(Throwable $e){http_response_code(503);exit('Портал временно недоступен.');}
+$seo=seo_metadata(seo_origin(),$kind,$slug,$entry,$title,$lead);
+if($kind!=='home'&&!$entry)header('X-Robots-Tag: noindex, nofollow');
 $analyticsPage=($kind==='home'?'home':($kind==='page'&&$entry?'join':($entry&&in_array($kind,['article','rubric','author'],true)?$kind.':'.(int)$entry['id']:'')));
-?><!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=h($title)?></title><meta name="description" content="<?=h($lead)?>"><meta property="og:title" content="<?=h($title)?>"><meta property="og:description" content="<?=h($lead)?>"><meta property="og:site_name" content="Русь"><meta property="og:type" content="<?=$kind==='article'&&$entry?'article':'website'?>"><link rel="icon" type="image/svg+xml" href="rus-favicon.svg?v=4"><link rel="stylesheet" href="style.css?v=<?=h(substr(hash_file('sha256',__DIR__.'/style.css'),0,16))?>"><?php if($analyticsPage!==''&&is_file(__DIR__.'/admin/lib.php')):?><script defer src="/analytics.js?v=1" data-page="<?=h($analyticsPage)?>"></script><?php endif;?></head><body>
+?><!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=h($seo['title'])?></title><meta name="description" content="<?=h($seo['description'])?>"><meta property="og:title" content="<?=h($seo['title'])?>"><meta property="og:description" content="<?=h($seo['description'])?>"><meta property="og:site_name" content="Русь"><meta property="og:type" content="<?=$kind==='article'&&$entry?'article':'website'?>"><?php if($seo['canonical']&&is_file(__DIR__.'/admin/lib.php')):?><link rel="canonical" href="<?=h($seo['canonical'])?>"><meta property="og:url" content="<?=h($seo['canonical'])?>"><?php if($seo['image']):?><meta property="og:image" content="<?=h($seo['image'])?>"><?php endif;?><?php if($seo['schema']):?><script type="application/ld+json"><?=seo_json($seo['schema'])?></script><?php endif;?><?php endif;?><link rel="icon" type="image/svg+xml" href="rus-favicon.svg?v=4"><link rel="stylesheet" href="style.css?v=<?=h(substr(hash_file('sha256',__DIR__.'/style.css'),0,16))?>"><?php if($analyticsPage!==''&&is_file(__DIR__.'/admin/lib.php')):?><script defer src="/analytics.js?v=1" data-page="<?=h($analyticsPage)?>"></script><?php endif;?></head><body>
 <header><div class="wrap head"><a class="brand" href="./"><img src="rus-logo.svg?v=4" alt="Русь" width="172" height="52"></a><nav aria-label="Рубрики"><?php foreach($rubrics as $r): if($r['parent_id']===null):?><a href="<?=h(url('rubric',$r['slug']))?>"><?=h($r['title'])?></a><?php endif; endforeach;?></nav><a class="core-link" href="?page=join">Вступить в ДАО</a></div></header>
 <main class="wrap">
 <?php if($kind==='home'):?>
