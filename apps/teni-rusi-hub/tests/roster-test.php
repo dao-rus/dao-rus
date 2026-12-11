@@ -12,6 +12,11 @@ $u['chat_member']['old_chat_member']['status']='member'; $u['chat_member']['new_
 check(Roster::event($c,$u),['dao','123',false,100,42,null,100]);
 $u['chat_member']['new_chat_member']['user']['is_bot']=true; check(Roster::event($c,$u),null);
 $s=['chat'=>['id'=>'1234567890'],'observed_at'=>'2026-01-01T00:00:00Z','entries'=>[['telegram_user_id'=>'123','display_name'=>'Test','username'=>null,'is_bot'=>false],['telegram_user_id'=>'124','is_bot'=>true]]];
-check(Roster::snapshot($c,$s),['hub',1767225600,[['123','Test',null]],1]);
+check(Roster::snapshot($c,$s),['hub',1767225600,[['123','Test',null,null]],1]);
 $s['entries'][]=$s['entries'][0];$caught=false;try{Roster::snapshot($c,$s);}catch(InvalidArgumentException $e){$caught=true;}check($caught,true);
+$s['entries']=[$s['entries'][0]];
+$s['entries'][0]['joined_at']=1700000000;
+check(Roster::snapshot($c,$s),['hub',1767225600,[['123','Test',null,1700000000]],0]);
+$s['entries'][0]['joined_at']=2000000000;
+$caught=false;try{Roster::snapshot($c,$s);}catch(InvalidArgumentException $e){$caught=true;}check($caught,true);
 echo "Roster validation: OK\n";

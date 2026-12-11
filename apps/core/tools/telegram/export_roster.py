@@ -106,9 +106,15 @@ async def export_roster(args: argparse.Namespace) -> Path:
             presence_status, last_seen_at = serialize_presence(
                 getattr(user, "status", None)
             )
+            participant = getattr(user, "participant", None)
+            date = getattr(participant, "date", None) if isinstance(
+                participant, (types.ChannelParticipant, types.ChannelParticipantSelf, types.ChannelParticipantAdmin)
+            ) else None
+            joined_at = int(date.timestamp()) if date and date <= observed_at else None
             entries.append(
                 {
                     "telegram_user_id": str(user.id),
+                    "joined_at": joined_at,
                     "username": user.username,
                     "display_name": display_name,
                     "is_bot": bool(user.bot),

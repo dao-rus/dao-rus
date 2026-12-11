@@ -13,9 +13,9 @@ try {
     echo 'Group: '.$hub.'; people: '.count($people).'; bots excluded: '.$bots.PHP_EOL;
     if ($argv[1]==='--dry-run') exit(0);
     $db=\TeniRusi\database($c);
-    foreach ($people as [$id,$name,$username]) {
+    foreach ($people as [$id,$name,$username,$joined]) {
         \TeniRusi\Roster::rememberSnapshotName($db,$hub,$id,$name,$username,$at);
-        \TeniRusi\Roster::put($db,$hub,$id,true,$at,null,null,null);
+        \TeniRusi\Roster::put($db,$hub,$id,true,$at,null,$joined,null);
     }
     echo "Imported positive membership observations. No missing users marked as left.\n";
 } catch (Throwable $e) {

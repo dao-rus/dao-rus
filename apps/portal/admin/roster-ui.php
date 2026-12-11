@@ -8,8 +8,16 @@ function roster_admin(): void
     $filter=$_GET['group']??'all';
     if (!in_array($filter,['all','dao','hub','both','hub-only'],true)) $filter='all';
     $labels=['all'=>'Все','dao'=>'ДАО Русь','hub'=>'Тени Руси','both'=>'Обе группы','hub-only'=>'Только хаб'];
+    $dateCols=match($filter){'dao'=>['dao'],'hub','hub-only'=>['hub'],default=>['dao','hub']};
+    $sort=$_GET['sort']??'name';
+    if (!in_array($sort,array_merge(['name'],$dateCols),true)) $sort='name';
+    $dir=($_GET['dir']??'')==='desc'?'desc':'asc';
+    $sortLink=static function(string $key,string $label) use ($filter,$sort,$dir): string {
+        $next=$sort===$key&&$dir==='asc'?'desc':'asc';
+        return '<a href="?section=roster&amp;group='.h($filter).'&amp;sort='.h($key).'&amp;dir='.$next.'">'.h($label).($sort===$key?($dir==='asc'?' ↑':' ↓'):'').'</a>';
+    };
     echo '<p>';
-    foreach ($labels as $key=>$label) echo '<a href="?section=roster&amp;group='.h($key).'">'.h($label).'</a> &nbsp; ';
+    foreach ($labels as $key=>$label) echo '<a href="?section=roster&amp;group='.h($key).'&amp;sort='.h($sort).'&amp;dir='.$dir.'">'.h($label).'</a> &nbsp; ';
     echo '</p>';
     try {
         $root=dirname(__DIR__,3).'/teni-rusi-hub-private';
@@ -19,24 +27,37 @@ function roster_admin(): void
         $hub=$c['hub_id']; $dao=null;
         foreach ($c['extra_groups']??[] as $g) if (($g['key']??null)==='dao') $dao=$g['hub_id'];
         if (!$dao || $dao===$hub) throw new RuntimeException('DAO group missing');
-        $q=$db->prepare('SELECT r.hub_id,r.telegram_user_id,r.observed_at,p.username,p.updated_at FROM trh_roster_membership r LEFT JOIN trh_people p ON p.hub_id=r.hub_id AND p.telegram_user_id=r.telegram_user_id WHERE r.is_member=1 AND r.hub_id IN (?,?) ORDER BY p.updated_at DESC');
+        $q=$db->prepare('SELECT r.hub_id,r.telegram_user_id,r.observed_at,r.joined_at,p.username,p.updated_at FROM trh_roster_membership r LEFT JOIN trh_people p ON p.hub_id=r.hub_id AND p.telegram_user_id=r.telegram_user_id WHERE r.is_member=1 AND r.hub_id IN (?,?) ORDER BY p.updated_at DESC');
         $q->execute([$hub,$dao]); $people=[];
         foreach ($q as $r) {
             $id=$r['telegram_user_id'];
-            if (!isset($people[$id])) $people[$id]=['username'=>is_string($r['username'])&&preg_match('/^[A-Za-z0-9_]{1,64}$/D',$r['username'])?$r['username']:null,'hub'=>false,'dao'=>false,'at'=>0];
-            $people[$id][$r['hub_id']===$hub?'hub':'dao']=true;
+            if (!isset($people[$id])) $people[$id]=['username'=>is_string($r['username'])&&preg_match('/^[A-Za-z0-9_]{1,64}$/D',$r['username'])?$r['username']:null,'hub'=>false,'dao'=>false,'at'=>0,'hub_join'=>null,'dao_join'=>null];
+            $group=$r['hub_id']===$hub?'hub':'dao';
+            $people[$id][$group]=true;
+            $people[$id][$group.'_join']=$r['joined_at']!==null?(int)$r['joined_at']:null;
             $people[$id]['at']=max($people[$id]['at'],(int)$r['observed_at']);
         }
         $hc=$dc=$both=0;
         foreach ($people as $p) { $hc+=(int)$p['hub'];$dc+=(int)$p['dao'];$both+=(int)($p['hub']&&$p['dao']); }
         echo '<p>Известные действующие участники: '.count($people).' · ДАО: '.$dc.' · Хаб: '.$hc.' · Обе группы: '.$both.'. До полной выгрузки реестр неполон.</p>';
-        uksort($people,static fn($a,$b)=>strcasecmp($people[$a]['username']??('~'.$a),$people[$b]['username']??('~'.$b)));
-        echo '<div class="panel"><table><thead><tr><th>Профиль Telegram</th><th>ДАО</th><th>Хаб</th><th>Проверено (UTC)</th></tr></thead><tbody>';
+        uksort($people,static function($a,$b) use ($people,$sort,$dir): int {
+            $field=$sort==='name'?'username':$sort.'_join';
+            $x=$people[$a][$field];$y=$people[$b][$field];
+            if (($x===null)!==($y===null)) return $x===null?1:-1;
+            $cmp=$x===null?0:($sort==='name'?strcasecmp($x,$y):($x<=>$y));
+            return $cmp!==0?($dir==='desc'?-$cmp:$cmp):strcmp((string)$a,(string)$b);
+        });
+        echo '<p>Нажмите заголовок столбца для сортировки. Неизвестные даты всегда в конце списка.</p>';
+        echo '<div class="panel"><table><thead><tr><th>'.$sortLink('name','Профиль Telegram').'</th><th>ДАО</th><th>Хаб</th>';
+        foreach($dateCols as $col) echo '<th>'.$sortLink($col,$col==='dao'?'Вступление в ДАО':'Вступление в хаб').'</th>';
+        echo '<th>Проверено (UTC)</th></tr></thead><tbody>';
         foreach ($people as $id=>$p) {
             if (($filter==='dao'&&!$p['dao'])||($filter==='hub'&&!$p['hub'])||($filter==='both'&&!($p['hub']&&$p['dao']))||($filter==='hub-only'&&(!$p['hub']||$p['dao']))) continue;
             $url=$p['username']?'https://t.me/'.$p['username']:'tg://user?id='.$id;
             $label=$p['username']?'@'.$p['username']:'ID '.$id.' (без @username)';
-            echo '<tr><td><a href="'.h($url).'" target="_blank" rel="noopener noreferrer">'.h($label).'</a></td><td>'.($p['dao']?'Да':'—').'</td><td>'.($p['hub']?'Да':'—').'</td><td>'.h(gmdate('Y-m-d H:i',$p['at'])).'</td></tr>';
+            echo '<tr><td><a href="'.h($url).'" target="_blank" rel="noopener noreferrer">'.h($label).'</a></td><td>'.($p['dao']?'Да':'—').'</td><td>'.($p['hub']?'Да':'—').'</td>';
+            foreach($dateCols as $col) echo '<td>'.($p[$col.'_join']!==null?h(gmdate('d.m.Y',$p[$col.'_join'])):($p[$col]?'Неизвестно':'—')).'</td>';
+            echo '<td>'.h(gmdate('Y-m-d H:i',$p['at'])).'</td></tr>';
         }
         echo '</tbody></table></div>';
     } catch (Throwable $e) { echo '<p class="error">Реестр пока недоступен. Проверьте конфигурацию и миграцию.</p>'; }

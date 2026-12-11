@@ -87,7 +87,9 @@ final class Roster
             if ($e['is_bot']) { ++$bots; continue; }
             $name=$e['display_name'] ?? null; $username=$e['username'] ?? null;
             if (!is_string($name) || trim($name)==='' || ($username !== null && (!is_string($username) || !preg_match('/^[A-Za-z0-9_]{1,64}$/D',$username)))) throw new \InvalidArgumentException('Invalid snapshot name');
-            $people[] = [$id,mb_substr(trim($name),0,255),$username];
+            $joined=$e['joined_at']??null;
+            if ($joined!==null && (!is_int($joined)||$joined<=0||$joined>$at)) throw new \InvalidArgumentException('Invalid join date');
+            $people[] = [$id,mb_substr(trim($name),0,255),$username,$joined];
         }
         return [$hub,$at,$people,$bots];
     }
