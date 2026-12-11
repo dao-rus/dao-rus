@@ -3,6 +3,7 @@ declare(strict_types=1);
 require __DIR__.'/lib.php';
 require __DIR__.'/site-settings.php';
 require __DIR__.'/join-page.php';
+require __DIR__.'/rubric-links.php';
 require __DIR__.'/analytics-lib.php';
 require __DIR__.'/analytics-ui.php';
 require __DIR__.'/media-lib.php';
@@ -124,7 +125,7 @@ if ($section==='settings') {
 }
 $sections=['rubrics'=>'Рубрики','authors'=>'Авторы','articles'=>'Материалы'];
 if (!isset($sections[$section])) { http_response_code(404); exit; }
-$fields=['rubrics'=>['title','parent_id','sort_order','slug','description'],'authors'=>['name','slug','bio','avatar'],'articles'=>['title','lead','rub_id','author_id','content','date','slug','cover','status','show_cover','kind']];
+$fields=['rubrics'=>['title','parent_id','sort_order','slug','description','link_block_title','link_block'],'authors'=>['name','slug','bio','avatar'],'articles'=>['title','lead','rub_id','author_id','content','date','slug','cover','status','show_cover','kind']];
 function one(PDO $db,string $section,int $id): array {
     $q=$db->prepare('SELECT * FROM '.$section.' WHERE id=?'); $q->execute([$id]); $r=$q->fetch();
     if (!$r) throw new InvalidArgumentException('Запись не найдена.');
@@ -166,6 +167,7 @@ try {
                 $values['parent_id']=$values['parent_id']===''?null:(int)$values['parent_id'];
                 $values['sort_order']=(int)$values['sort_order'];
                 if (!parent_ok($db,$id,$values['parent_id'])) throw new InvalidArgumentException('Недопустимая родительская рубрика.');
+                rubric_links_validate($values);
             }
             if ($section==='articles') {
                 $values['kind']=$_POST['kind']??($row['kind']??'article');
@@ -223,6 +225,9 @@ if ($editing) {
         input_field('Название','title',$r['title']??''); input_field('ЧПУ (автоматически, если пусто)','slug',$r['slug']??'');
         $parents=[''=>'Верхний уровень']; foreach($db->query('SELECT id,title FROM rubrics ORDER BY sort_order,title') as $v) if((int)$v['id']!==$id) $parents[$v['id']]=$v['title'];
         options('Родитель','parent_id',$parents,$r['parent_id']??''); input_field('Порядок','sort_order',$r['sort_order']??0,'number'); area('Описание','description',$r['description']??'');
+        input_field('Заголовок блока ссылок','link_block_title',$r['link_block_title']??'');
+        area('Публичные ссылки (одна строка: имя или псевдоним | https://адрес)','link_block',$r['link_block']??'');
+        echo '<p>Добавляйте только ссылки, согласованные для публикации. Пустой заголовок и пустой список скрывают блок.</p>';
     } else {
         options('Тип материала','kind',['article'=>'Статья','news'=>'Новость'],$r['kind']??'article');
         input_field('Заголовок','title',$r['title']??''); area('Лид','lead',$r['lead']??'');

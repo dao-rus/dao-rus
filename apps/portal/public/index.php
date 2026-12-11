@@ -4,6 +4,7 @@ declare(strict_types=1);
 $adminDir=is_file(__DIR__.'/admin/lib.php')?__DIR__.'/admin':__DIR__.'/../admin';
 require $adminDir.'/lib.php';
 require $adminDir.'/join-page.php';
+require $adminDir.'/rubric-links.php';
 require $adminDir.'/seo.php';
 ini_set('display_errors','0');
 header('Content-Type: text/html; charset=UTF-8');
@@ -53,7 +54,12 @@ try {
         $table=$kind==='rubric'?'rubrics':'authors';
         $entry=rows($db,'SELECT * FROM '.$table.' WHERE slug=?',[$slug])[0]??null;
         if($entry){$title=$entry[$kind==='rubric'?'title':'name'];$lead=$entry[$kind==='rubric'?'description':'bio']??'';}
-        if($entry) $articles=rows($db,$base.($kind==='rubric'?' AND a.rub_id=?':' AND a.author_id=?').' ORDER BY a.`date` DESC,a.id DESC LIMIT 50',[$entry['id']]);
+        if($entry){
+            if($kind==='rubric'){
+                $articles=rows($db,$base." AND a.rub_id=? AND a.kind='article' ORDER BY a.`date` DESC,a.id DESC LIMIT 50",[$entry['id']]);
+                $news=rows($db,$base." AND a.rub_id=? AND a.kind='news' ORDER BY a.`date` DESC,a.id DESC LIMIT 50",[$entry['id']]);
+            }else $articles=rows($db,$base.' AND a.author_id=? ORDER BY a.`date` DESC,a.id DESC LIMIT 50',[$entry['id']]);
+        }
     } else {
         $articles=rows($db,$base." AND a.kind='article' ORDER BY a.`date` DESC,a.id DESC LIMIT 24");
         $news=rows($db,$base." AND a.kind='news' ORDER BY a.`date` DESC,a.id DESC LIMIT 40");
@@ -76,5 +82,11 @@ $analyticsPage=($kind==='home'?'home':($kind==='page'&&$entry?'join':($entry&&in
 <?php elseif($kind==='page'):?><article class="reading"><h1><?=h($entry['title'])?></h1><div class="article-body"><?=join_page_html($entry['body'])?></div></article>
 <?php elseif($kind==='article'):?>
 <article class="reading"><?php if($entry['rubric_slug']!==null):?><a class="rubric" href="<?=h(url('rubric',$entry['rubric_slug']))?>"><?=h($entry['rubric_title'])?></a><?php endif;?><?php if($entry['title']!==''):?><h1><?=h($entry['title'])?></h1><?php endif;?><?php if($entry['lead']!==''):?><p class="lead"><?=h($entry['lead'])?></p><?php endif;?><p class="byline"><?php if($entry['author_slug']!==null):?><a href="<?=h(url('author',$entry['author_slug']))?>"><?=h($entry['author_name'])?></a> · <?php endif;?><?=h(substr($entry['date'],0,10))?></p><?php if((int)($entry['show_cover']??1)===1 && image_url($entry['cover'])):?><img class="cover" src="<?=h($entry['cover'])?>" alt="<?=h($entry['title'])?>"><?php endif;?><div class="article-body"><?=clean_html($entry['content'])?></div></article>
-<?php else:?><h1><?=h($title)?></h1><p class="lead"><?=h($lead)?></p><?php if($kind==='author'&&image_url($entry['avatar'])):?><img class="avatar" src="<?=h($entry['avatar'])?>" alt="<?=h($entry['name'])?>"><?php endif;?><?php if($kind==='rubric'):?><nav class="subrubrics"><?php foreach($rubrics as $r): if((int)$r['parent_id']===(int)$entry['id']):?><a href="<?=h(url('rubric',$r['slug']))?>"><?=h($r['title'])?></a><?php endif; endforeach;?></nav><?php endif;?><?php cards($articles);endif;?>
+<?php else:?><h1><?=h($title)?></h1><p class="lead"><?=h($lead)?></p><?php if($kind==='author'&&image_url($entry['avatar'])):?><img class="avatar" src="<?=h($entry['avatar'])?>" alt="<?=h($entry['name'])?>"><?php endif;?><?php if($kind==='rubric'):?><nav class="subrubrics"><?php foreach($rubrics as $r): if((int)$r['parent_id']===(int)$entry['id']):?><a href="<?=h(url('rubric',$r['slug']))?>"><?=h($r['title'])?></a><?php endif; endforeach;?></nav><?=rubric_links_html($entry)?>
+<nav class="feed-switch" aria-label="Поток публикаций"><a href="<?=h(url('rubric',$slug).'&feed=articles')?>"<?=$feed==='articles'?' aria-current="page"':''?>>Статьи</a><a href="<?=h(url('rubric',$slug).'&feed=news')?>"<?=$feed==='news'?' aria-current="page"':''?>>Новости</a></nav>
+<div class="home-feeds" data-feed="<?=h($feed)?>">
+<section class="article-feed" aria-labelledby="articles-heading"><h2 class="feed-heading" id="articles-heading">Статьи</h2><?php cards($articles);?></section>
+<section class="news-feed" aria-labelledby="news-heading"><h2 class="feed-heading" id="news-heading">Новости</h2><?php news_list($news);?></section>
+</div>
+<?php else: cards($articles);endif;endif;?>
 </main><footer><div class="wrap footer-inner"><a href="./"><img src="rus-logo.svg?v=4" alt="Русь"></a><span>Децентрализованная автономная организация Русь</span></div></footer></body></html>

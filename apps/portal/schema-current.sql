@@ -6,6 +6,8 @@ CREATE TABLE `rubrics` (
   `sort_order` int NOT NULL DEFAULT '0',
   `slug` varchar(191) NOT NULL,
   `description` text,
+  `link_block_title` varchar(255) DEFAULT NULL,
+  `link_block` text,
   PRIMARY KEY (`id`),
   UNIQUE KEY `slug` (`slug`),
   KEY `idx_rubrics_parent_order` (`parent_id`,`sort_order`,`id`),
