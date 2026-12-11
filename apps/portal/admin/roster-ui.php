@@ -19,22 +19,24 @@ function roster_admin(): void
         $hub=$c['hub_id']; $dao=null;
         foreach ($c['extra_groups']??[] as $g) if (($g['key']??null)==='dao') $dao=$g['hub_id'];
         if (!$dao || $dao===$hub) throw new RuntimeException('DAO group missing');
-        $q=$db->prepare('SELECT r.hub_id,r.telegram_user_id,r.observed_at,p.first_name,p.last_name,p.username,p.updated_at FROM trh_roster_membership r LEFT JOIN trh_people p ON p.hub_id=r.hub_id AND p.telegram_user_id=r.telegram_user_id WHERE r.is_member=1 AND r.hub_id IN (?,?) ORDER BY p.updated_at DESC');
+        $q=$db->prepare('SELECT r.hub_id,r.telegram_user_id,r.observed_at,p.username,p.updated_at FROM trh_roster_membership r LEFT JOIN trh_people p ON p.hub_id=r.hub_id AND p.telegram_user_id=r.telegram_user_id WHERE r.is_member=1 AND r.hub_id IN (?,?) ORDER BY p.updated_at DESC');
         $q->execute([$hub,$dao]); $people=[];
         foreach ($q as $r) {
             $id=$r['telegram_user_id'];
-            if (!isset($people[$id])) $people[$id]=['name'=>trim(($r['first_name']??'').' '.($r['last_name']??'')),'username'=>$r['username'],'hub'=>false,'dao'=>false,'at'=>0];
+            if (!isset($people[$id])) $people[$id]=['username'=>is_string($r['username'])&&preg_match('/^[A-Za-z0-9_]{1,64}$/D',$r['username'])?$r['username']:null,'hub'=>false,'dao'=>false,'at'=>0];
             $people[$id][$r['hub_id']===$hub?'hub':'dao']=true;
             $people[$id]['at']=max($people[$id]['at'],(int)$r['observed_at']);
         }
         $hc=$dc=$both=0;
         foreach ($people as $p) { $hc+=(int)$p['hub'];$dc+=(int)$p['dao'];$both+=(int)($p['hub']&&$p['dao']); }
         echo '<p>Известные действующие участники: '.count($people).' · ДАО: '.$dc.' · Хаб: '.$hc.' · Обе группы: '.$both.'. До полной выгрузки реестр неполон.</p>';
-        uasort($people,static fn($a,$b)=>strcmp($a['name'],$b['name']));
-        echo '<div class="panel"><table><thead><tr><th>Имя</th><th>Telegram</th><th>ДАО</th><th>Хаб</th><th>Проверено (UTC)</th></tr></thead><tbody>';
+        uksort($people,static fn($a,$b)=>strcasecmp($people[$a]['username']??('~'.$a),$people[$b]['username']??('~'.$b)));
+        echo '<div class="panel"><table><thead><tr><th>Профиль Telegram</th><th>ДАО</th><th>Хаб</th><th>Проверено (UTC)</th></tr></thead><tbody>';
         foreach ($people as $id=>$p) {
             if (($filter==='dao'&&!$p['dao'])||($filter==='hub'&&!$p['hub'])||($filter==='both'&&!($p['hub']&&$p['dao']))||($filter==='hub-only'&&(!$p['hub']||$p['dao']))) continue;
-            echo '<tr><td>'.h($p['name']?:'Без имени').'</td><td>'.h($p['username']?'@'.$p['username']:$id).'</td><td>'.($p['dao']?'Да':'—').'</td><td>'.($p['hub']?'Да':'—').'</td><td>'.h(gmdate('Y-m-d H:i',$p['at'])).'</td></tr>';
+            $url=$p['username']?'https://t.me/'.$p['username']:'tg://user?id='.$id;
+            $label=$p['username']?'@'.$p['username']:'ID '.$id.' (без @username)';
+            echo '<tr><td><a href="'.h($url).'" target="_blank" rel="noopener noreferrer">'.h($label).'</a></td><td>'.($p['dao']?'Да':'—').'</td><td>'.($p['hub']?'Да':'—').'</td><td>'.h(gmdate('Y-m-d H:i',$p['at'])).'</td></tr>';
         }
         echo '</tbody></table></div>';
     } catch (Throwable $e) { echo '<p class="error">Реестр пока недоступен. Проверьте конфигурацию и миграцию.</p>'; }
