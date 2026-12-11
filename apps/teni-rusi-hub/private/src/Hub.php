@@ -111,6 +111,11 @@ final class Hub
     public function receive(array $update): string
     {
         $this->community->remember($update);
+        // Membership tracking is independent of admission and must not interrupt the update queue.
+        try {
+            require_once __DIR__.'/Roster.php';
+            if (($event=Roster::event($this->config,$update)) !== null) Roster::put($this->db,...$event);
+        } catch (\Throwable $e) { error_log('roster observation failed'); }
         $extra = $this->extraGroup($update);
         if ($extra !== null) return $extra;
         $r = $update['chat_join_request'] ?? null;
