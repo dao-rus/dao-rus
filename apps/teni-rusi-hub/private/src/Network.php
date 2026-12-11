@@ -188,8 +188,8 @@ final class Network
             return;
         }
         if ($this->syncDao($chat)) { $this->menu($chat); return; }
-        $this->send($chat, "Вы в Приёмной ДАО Русь. ДАО — сообщество людей, которые находят друг друга по делам и интересам.\n\nВступая, вы принимаете правила — Кодекс:\n" . Hub::CODE . "\n\nИмя и контакты не раскрываются, пока оба не согласятся на знакомство.",
-            self::buttons([[self::b('Вступить в ДАО', 'trh:n:join'), self::b('Не сейчас', 'trh:n:later')]]));
+        $this->send($chat, "Вы в Приёмной ДАО Русь. ДАО — сообщество людей, которые находят друг друга по делам и интересам.\n\nВступая, вы принимаете правила — Кодекс:\n" . Hub::CODE . "\n\n" . Broadcast::ADMISSION_NOTICE . "\n\nИмя и контакты не раскрываются, пока оба не согласятся на знакомство.",
+            self::buttons([[self::b('Вступить в ДАО', 'trh:n:join2'), self::b('Не сейчас', 'trh:n:later')]]));
     }
 
     public function menu(string $chat): void
@@ -317,7 +317,7 @@ final class Network
 
     // ---- Callbacks ----------------------------------------------------------------------
 
-    public function callback(array $cb): string
+    public function callback(array $cb, int $updateId = 0): string
     {
         if (!is_string($cb['id'] ?? null) || !Hub::userId($cb['from']['id'] ?? null) || !is_string($cb['data'] ?? null)) return 'ignored';
         $data = $cb['data'];
@@ -326,7 +326,7 @@ final class Network
         $data = preg_replace('/^trh:x:(list|mine|del:[a-f0-9]{32})$/', 'trh:n:$1', $data);
         $user = (string)$cb['from']['id'];
         $answer = fn(string $t) => $this->bot->call('answerCallbackQuery', ['callback_query_id' => $cb['id'], 'text' => $t]);
-        return $this->handle($user, $data, $answer, $cb);
+        return $this->handle($user, $data, $answer, $cb, $updateId);
     }
 
     /** Counters of the other groups: [['title' => ..., 'reputation' => Reputation]]. The hub group is always first. */
@@ -487,12 +487,20 @@ final class Network
         $this->send($chat, $this->topText(true), $this->canUse($chat) ? self::keyboard() : []);
     }
 
-    private function handle(string $user, string $data, callable $answer, ?array $cb): string
+    private function handle(string $user, string $data, callable $answer, ?array $cb, int $updateId = 0): string
     {
         $id = '([a-f0-9]{32})';
         if ($data === 'trh:n:join') {
+            $answer('Условия приёма обновились');
+            $this->welcome($user);
+            return 'net_terms_updated';
+        }
+        if ($data === 'trh:n:join2') {
+            if ($cb === null || ($cb['message']['chat']['type'] ?? null) !== 'private'
+                || (string)($cb['message']['chat']['id'] ?? '') !== $user) { $answer('Недоступно'); return 'net_denied'; }
             if ($this->community->excludedAt($user) !== null && !$this->community->isMember($user)) { $answer('Недоступно'); return 'net_denied'; }
             $this->ensureNet($user);
+            Broadcast::admissionConsent($this->db,$user,$this->now(),$updateId);
             // The DAO is its chat, and the bot cannot let anyone into it. A newcomer introduces himself to the
             // people there (topic «Приёмная»); they decide and send him the invitation. No «welcome», no menu yet.
             if ($this->entrance() !== null && $this->daoStatus($user) !== 'in') {

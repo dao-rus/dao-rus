@@ -65,7 +65,7 @@ if ($method==='POST' && ($_POST['action']??'')==='login' && empty($_SESSION['adm
 }
 function page_top(string $title): void {
     echo '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).' — Русь</title><link rel="stylesheet" href="style.css?v=analytics1"><script defer src="editor.js?v=media-auth2"></script></head><body><header><strong>РУСЬ · Редакция</strong>';
-    if (!empty($_SESSION['admin'])) echo '<nav><a href="?section=rubrics">Рубрики</a><a href="?section=authors">Авторы</a><a href="?section=articles">Материалы</a><a href="?section=media">Медиа</a><a href="?section=join">Вступить в ДАО</a><a href="?section=analytics">Статистика</a><a href="?section=roster">Участники</a><a href="?section=broadcast">Рассылки</a><a href="?section=settings">Настройки сайта</a><form method="post"><input type="hidden" name="csrf" value="'.h(csrf()).'"><button name="action" value="logout">Выйти</button></form></nav>';
+    if (!empty($_SESSION['admin'])) echo '<nav><a href="?section=rubrics">Рубрики</a><a href="?section=authors">Авторы</a><a href="?section=articles">Материалы</a><a href="?section=media">Медиа</a><a href="?section=join">Вступить в ДАО</a><a href="?section=analytics">Статистика</a><a href="?section=roster">Участники</a><a href="?section=broadcast">Оповещения</a><a href="?section=settings">Настройки сайта</a><form method="post"><input type="hidden" name="csrf" value="'.h(csrf()).'"><button name="action" value="logout">Выйти</button></form></nav>';
     echo '</header><main><h1>'.h($title).'</h1>';
 }
 function bottom(): void { echo '</main><footer>Децентрализованная автономная организация Русь</footer></body></html>'; }

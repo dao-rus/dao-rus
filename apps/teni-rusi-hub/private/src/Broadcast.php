@@ -6,6 +6,9 @@ use PDO;
 
 final class Broadcast
 {
+    public const ADMISSION_NOTICE = 'Вступая в сообщество, вы соглашаетесь получать от бота Приёмной служебные сообщения о деятельности сообщества, важных событиях и организационных вопросах. Это не новостная и не рекламная рассылка. Отказаться от необязательных оповещений можно командой /unsubscribe.';
+    public const EXISTING_NOTICE = 'Приёмная ДАО Русь может присылать служебные сообщения о деятельности сообщества, важных событиях и организационных вопросах. Сообщения отправляются по необходимости, а не по расписанию. Это не новостная и не рекламная рассылка. Отказаться от необязательных оповещений можно командой /unsubscribe.';
+
     public const AUDIENCES = ['all'=>'Все группы','dao'=>'ДАО Русь','hub'=>'Тени Руси','both'=>'Обе группы','hub-only'=>'Только хаб'];
 
     public static function draft(array $in): array
@@ -53,21 +56,50 @@ final class Broadcast
         return ['members'=>count(self::members($db,$c,$aud,false)),'subscribed'=>count(self::members($db,$c,$aud))];
     }
 
+    /** Acceptance of the current admission text. Never override an earlier explicit opt-out. */
+    public static function admissionConsent(PDO $db,string $id,int $at,int $event=0): void
+    {
+        $q=$db->prepare('INSERT INTO trh_broadcast_subscriptions (telegram_user_id,opted_in,event_at,event_id) VALUES (?,1,?,?) ON DUPLICATE KEY UPDATE telegram_user_id=telegram_user_id');
+        $q->execute([$id,$at,$event]);
+    }
+
+    private static function preference(PDO $db,string $id,bool $on,int $at,int $event): bool
+    {
+        $q=$db->prepare('INSERT INTO trh_broadcast_subscriptions (telegram_user_id,opted_in,event_at,event_id) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE opted_in=IF(VALUES(event_at)>event_at OR (VALUES(event_at)=event_at AND VALUES(event_id)>event_id),VALUES(opted_in),opted_in),event_id=IF(VALUES(event_at)>event_at,VALUES(event_id),IF(VALUES(event_at)=event_at,GREATEST(event_id,VALUES(event_id)),event_id)),event_at=GREATEST(event_at,VALUES(event_at))');
+        $q->execute([$id,(int)$on,$at,$event]);
+        $q=$db->prepare('SELECT opted_in FROM trh_broadcast_subscriptions WHERE telegram_user_id=?');$q->execute([$id]);
+        return (bool)$q->fetchColumn();
+    }
+
+    /** Existing members confirm once from the published deep link; no recurring subscription. */
     public static function subscription(PDO $db,Bot $bot,array $u): ?string
     {
+        $event=$u['update_id']??null;
+        if(!is_int($event)||$event<0)return null;
+        $cb=$u['callback_query']??null;
+        if(is_array($cb)&&($cb['data']??null)==='trh:notice:allow:v1'){
+            $id=$cb['from']['id']??null;
+            if(!Hub::userId($id)||($cb['from']['is_bot']??false)||!is_string($cb['id']??null)
+                ||($cb['message']['chat']['type']??null)!=='private'||($cb['message']['chat']['id']??null)!==$id)return 'ignored';
+            $enabled=self::preference($db,(string)$id,true,time(),$event);
+            $bot->call('answerCallbackQuery',['callback_query_id'=>$cb['id'],'text'=>$enabled?'Согласие сохранено.':'Оповещения отключены.']);
+            $bot->call('sendMessage',['chat_id'=>(string)$id,'text'=>$enabled?'Служебные оповещения разрешены.':'Служебные оповещения отключены.']);
+            return 'broadcast_subscription';
+        }
         $m=$u['message']??null;
         if (!is_array($m)||($m['chat']['type']??null)!=='private'||!Hub::userId($m['from']['id']??null)
             ||($m['from']['is_bot']??false)||($m['chat']['id']??null)!==$m['from']['id']) return null;
         $text=$m['text']??null;
-        if (!in_array($text,['/subscribe','/unsubscribe'],true)) return null;
-        $at=$m['date']??null;$event=$u['update_id']??null;
-        if (!is_int($at)||$at<=0||$at>time()+60||!is_int($event)||$event<0) return null;
-        $id=(string)$m['from']['id']; $on=$text==='/subscribe';
-        $q=$db->prepare('INSERT INTO trh_broadcast_subscriptions (telegram_user_id,opted_in,event_at,event_id) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE opted_in=IF(VALUES(event_at)>event_at OR (VALUES(event_at)=event_at AND VALUES(event_id)>event_id),VALUES(opted_in),opted_in),event_id=IF(VALUES(event_at)>event_at,VALUES(event_id),IF(VALUES(event_at)=event_at,GREATEST(event_id,VALUES(event_id)),event_id)),event_at=GREATEST(event_at,VALUES(event_at))');
-        $q->execute([$id,(int)$on,$at,$event]);
-        $q=$db->prepare('SELECT opted_in FROM trh_broadcast_subscriptions WHERE telegram_user_id=?');$q->execute([$id]);
-        $enabled=(bool)$q->fetchColumn();
-        $bot->call('sendMessage',['chat_id'=>$id,'text'=>$enabled?'Подписка на организационные рассылки включена. Отключить: /unsubscribe.':'Подписка на организационные рассылки отключена. Включить: /subscribe.']);
+        if (!in_array($text,['/start notifications','/notifications','/subscribe','/unsubscribe'],true)) return null;
+        $at=$m['date']??null;
+        if (!is_int($at)||$at<=0||$at>time()+60) return null;
+        $id=(string)$m['from']['id'];
+        if($text!=='/unsubscribe'){
+            $bot->call('sendMessage',['chat_id'=>$id,'text'=>self::EXISTING_NOTICE,'reply_markup'=>['inline_keyboard'=>[[['text'=>'Разрешить оповещения','callback_data'=>'trh:notice:allow:v1']]]]]);
+            return 'broadcast_notice_prompt';
+        }
+        $enabled=self::preference($db,$id,false,$at,$event);
+        $bot->call('sendMessage',['chat_id'=>$id,'text'=>$enabled?'Служебные оповещения разрешены.':'Необязательные служебные оповещения отключены. Включить: /notifications.']);
         return 'broadcast_subscription';
     }
 
@@ -81,7 +113,7 @@ final class Broadcast
             $ids=[(string)$operator];
         } else {
             $ids=self::members($db,$c,$d['audience']);
-            if (!$ids) throw new \InvalidArgumentException('Нет подписанных получателей в этой аудитории.');
+            if (!$ids) throw new \InvalidArgumentException('Нет получателей, разрешивших служебные оповещения.');
         }
         $db->beginTransaction();
         try {
@@ -133,7 +165,7 @@ final class Broadcast
                     self::outcome($db,$r,'skipped');continue;
                 }
                 if($r['audience']==='test'&&$id!==(string)($c['operator_chat_id']??'')){self::outcome($db,$r,'skipped');continue;}
-                $params=['chat_id'=>$id,'text'=>($r['audience']==='test'?"[Тест рассылки]\n\n":'').$r['body']."\n\nОтказаться от рассылок: /unsubscribe"];
+                $params=['chat_id'=>$id,'text'=>($r['audience']==='test'?"[Тест оповещения]\n\n":'').$r['body']."\n\nОтказаться от необязательных оповещений: /unsubscribe"];
                 if($r['button_url']!==null)$params['reply_markup']=['inline_keyboard'=>[[['text'=>$r['button_label'],'url'=>$r['button_url']]]]];
                 try{$result=$bot->call('sendMessage',$params);}catch(\Throwable $e){$result=['ok'=>false,'error_code'=>0];}
                 $code=(int)($result['error_code']??0);

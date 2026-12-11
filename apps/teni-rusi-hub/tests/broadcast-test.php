@@ -24,7 +24,18 @@ $now=time();
 $q=$db->prepare('INSERT INTO trh_roster_membership(hub_id,telegram_user_id,is_member,observed_at) VALUES (?,?,1,?)');
 foreach([['test_hub','101'],['test_hub','102'],['test_dao','102'],['test_dao','103']] as [$g,$id])$q->execute([$g,$id,$now]);
 $sub=function(int $id,string $text,int $event)use($db,$bot,$now){return Broadcast::subscription($db,$bot,['update_id'=>$event,'message'=>['chat'=>['id'=>$id,'type'=>'private'],'from'=>['id'=>$id,'is_bot'=>false],'date'=>$now,'text'=>$text]]);};
-eq($sub(101,'/subscribe',1),'broadcast_subscription');$sub(102,'/subscribe',2);$sub(103,'/subscribe',3);$sub(103,'/unsubscribe',4);$sub(103,'/subscribe',3);
+eq($sub(101,'/start notifications',1),'broadcast_notice_prompt');
+eq(Broadcast::counts($db,$c,'all'),['members'=>3,'subscribed'=>0]);
+$allow=function(int $id,int $event)use($db,$bot){
+    return Broadcast::subscription($db,$bot,['update_id'=>$event,'callback_query'=>['id'=>'callback','from'=>['id'=>$id,'is_bot'=>false],'message'=>['chat'=>['id'=>$id,'type'=>'private']],'data'=>'trh:notice:allow:v1']]);
+};
+eq($allow(101,2),'broadcast_subscription');
+Broadcast::admissionConsent($db,'102',$now,3);
+Broadcast::admissionConsent($db,'103',$now,3);
+$sub(103,'/unsubscribe',4);
+Broadcast::admissionConsent($db,'103',$now,5);
+eq($sub(103,'/subscribe',6),'broadcast_notice_prompt');
+
 eq(Broadcast::counts($db,$c,'all'),['members'=>3,'subscribed'=>2]);
 eq(Broadcast::members($db,$c,'hub-only'),['101']);
 eq(Broadcast::members($db,$c,'both'),['102']);
@@ -33,7 +44,7 @@ eq(Broadcast::draft($d),$d);
 $bad=$d;$bad['button_url']='javascript:alert(1)';$caught=false;try{Broadcast::draft($bad);}catch(InvalidArgumentException $e){$caught=true;}eq($caught,true);
 $key=str_repeat('a',32);Broadcast::enqueue($db,$c,$d,$key);Broadcast::enqueue($db,$c,$d,$key);
 eq((int)$db->query('SELECT COUNT(*) FROM trh_broadcast_deliveries')->fetchColumn(),2);
-$sub(101,'/unsubscribe',5);$bot->calls=[];
+$sub(101,'/unsubscribe',7);$bot->calls=[];
 Broadcast::tick($db,$bot,$c,5,12*3600-10800);
 eq(count($bot->calls),1);eq($bot->calls[0][1]['chat_id'],'102');
 eq($db->query("SELECT status FROM trh_broadcast_deliveries WHERE telegram_user_id='101'")->fetchColumn(),'skipped');

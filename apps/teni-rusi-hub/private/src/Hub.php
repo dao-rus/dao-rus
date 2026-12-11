@@ -131,10 +131,10 @@ final class Hub
         $cb = $update['callback_query'] ?? null;
         if (is_array($cb)) {
             $data = is_string($cb['data'] ?? null) ? $cb['data'] : '';
-            if (str_starts_with($data, 'trh:x:') || str_starts_with($data, 'trh:n:')) return $this->network->callback($cb);
+            if (str_starts_with($data, 'trh:x:') || str_starts_with($data, 'trh:n:')) return $this->network->callback($cb, (int)($update['update_id'] ?? 0));
             if (str_starts_with($data, 'trh:o:')) return $this->operatorDecision($cb);
             if (str_starts_with($data, 'trh:v:')) return $this->counted(fn() => $this->vote->callback($cb));
-            return $this->callback($cb);
+            return $this->callback($cb, (int)($update['update_id'] ?? 0));
         }
         $m = $update['message'] ?? null;
         if (is_array($m) && ($m['chat']['type'] ?? null) === 'private' &&
@@ -419,13 +419,14 @@ final class Hub
         return 'recorded';
     }
 
-    private function callback(array $cb): string
+    private function callback(array $cb, int $updateId = 0): string
     {
         if (!is_string($cb['id'] ?? null) || !self::userId($cb['from']['id'] ?? null) ||
-            !is_string($cb['data'] ?? null) || !preg_match('/^trh:(a|r):([a-f0-9]{32})$/D', $cb['data'], $match)) return 'ignored';
+            !is_string($cb['data'] ?? null) || !preg_match('/^trh:(a|a2|r):([a-f0-9]{32})$/D', $cb['data'], $match)) return 'ignored';
         $reviewed = false;
         $accepted = false;
-        $message = $this->locked((string)$cb['from']['id'], function (array $slot) use ($match, &$reviewed, &$accepted) {
+        $refresh = false;
+        $message = $this->locked((string)$cb['from']['id'], function (array $slot) use ($match, $updateId, &$reviewed, &$accepted, &$refresh) {
             $r = $this->query('SELECT * FROM trh_requests WHERE id=? AND hub_id=?',
                 [$match[2], $this->config['hub_id']])->fetch();
             if (!$r || $slot['current_request_id'] !== $r['id'] || $slot['telegram_user_id'] !== $r['telegram_user_id'] ||
@@ -438,11 +439,17 @@ final class Hub
                 $this->query("UPDATE trh_requests SET status='decline_pending',decision_reason='refused',offer_state='none' WHERE id=?", [$r['id']]);
                 return 'Отказ сохранён. Заявка будет отклонена.';
             }
+            // The old button did not display the service-notification terms.
+            if ($match[1] === 'a') {
+                $refresh = true;
+                return 'Условия приёма обновились. Прочитайте их в новом сообщении.';
+            }
             // Commit evidence and local hub association BEFORE any Telegram approval.
             $this->query('INSERT INTO trh_consents(request_id,hub_id,telegram_user_id,code_version,accepted_at) VALUES (?,?,?,?,?)',
                 [$r['id'], $r['hub_id'], $r['telegram_user_id'], self::CODE_VERSION, $this->now()]);
             $this->query('INSERT INTO trh_memberships(hub_id,telegram_user_id,latest_consent_id) VALUES (?,?,?) ON DUPLICATE KEY UPDATE latest_consent_id=VALUES(latest_consent_id)',
                 [$r['hub_id'], $r['telegram_user_id'], $r['id']]);
+            Broadcast::admissionConsent($this->db,$r['telegram_user_id'],$this->now(),$updateId);
             if ($this->community->excludedAt($r['telegram_user_id']) !== null) {
                 // Previously excluded: consent is kept, the operator decides on admission.
                 $this->query("UPDATE trh_requests SET status='needs_review',outcome='excluded_review',decision_reason='accepted',accepted_at=?,offer_state='none' WHERE id=?", [$this->now(), $r['id']]);
@@ -455,6 +462,7 @@ final class Hub
         });
         // Best-effort UI acknowledgement has no bearing on the durable decision.
         $this->bot->call('answerCallbackQuery', ['callback_query_id' => $cb['id'], 'text' => $message]);
+        if ($refresh) { $this->offer($match[2], true); return 'admission_terms_updated'; }
         $request = $this->row($match[2]);
         if ($reviewed && $request) {
             $excluded = $this->community->excludedAt($request['telegram_user_id']);
@@ -530,9 +538,9 @@ final class Hub
         return [
             'chat_id' => $r['offer_target'],
             'text' => $prefix . $this->config['title'] . "\n\n" . self::CODE .
-                "\n\nЭто правила общения в хабе. Согласие не означает вступления в ДАО Русь.\n\nВы принимаете эти правила?\n\nЕсли кнопка не отвечает, подождите несколько минут: возможны задержки из-за перебоев в доступе к Telegram",
+                "\n\nЭто правила общения в хабе. Согласие не означает вступления в ДАО Русь.\n\n" . Broadcast::ADMISSION_NOTICE . "\n\nВы принимаете эти условия?\n\nЕсли кнопка не отвечает, подождите несколько минут: возможны задержки из-за перебоев в доступе к Telegram",
             'reply_markup' => ['inline_keyboard' => [[
-                ['text' => 'Принимаю', 'callback_data' => 'trh:a:' . $r['id']],
+                ['text' => 'Принимаю', 'callback_data' => 'trh:a2:' . $r['id']],
                 ['text' => 'Не принимаю', 'callback_data' => 'trh:r:' . $r['id']],
             ]]],
         ];
