@@ -116,6 +116,10 @@ final class Hub
             require_once __DIR__.'/Roster.php';
             if (($event=Roster::event($this->config,$update)) !== null) Roster::put($this->db,...$event);
         } catch (\Throwable $e) { error_log('roster observation failed'); }
+        try {
+            require_once __DIR__.'/Broadcast.php';
+            if (($subscription=Broadcast::subscription($this->db,$this->bot,$update)) !== null) return $subscription;
+        } catch (\Throwable $e) { error_log('broadcast subscription failed'); return 'broadcast_subscription_error'; }
         $extra = $this->extraGroup($update);
         if ($extra !== null) return $extra;
         $r = $update['chat_join_request'] ?? null;
