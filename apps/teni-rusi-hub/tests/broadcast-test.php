@@ -23,7 +23,7 @@ $bot=new FakeBroadcastBot();
 $now=time();
 $q=$db->prepare('INSERT INTO trh_roster_membership(hub_id,telegram_user_id,is_member,observed_at) VALUES (?,?,1,?)');
 foreach([['test_hub','101'],['test_hub','102'],['test_dao','102'],['test_dao','103']] as [$g,$id])$q->execute([$g,$id,$now]);
-$sub=function(int $id,string $text,int $event)use($db,$bot,$now){return Broadcast::subscription($db,$bot,['update_id'=>$event,'message'=>['chat'=>['id'=>$id,'type'=>'private'],'from'=>['id'=>$id,'is_bot'=>false],'date'=>$now,'text'=>$text]]);};
+$sub=function(int $id,string $text,int $event)use($db,$bot){return Broadcast::subscription($db,$bot,['update_id'=>$event,'message'=>['chat'=>['id'=>$id,'type'=>'private'],'from'=>['id'=>$id,'is_bot'=>false],'date'=>time(),'text'=>$text]]);};
 eq($sub(101,'/start notifications',1),'broadcast_notice_prompt');
 eq(Broadcast::counts($db,$c,'all'),['members'=>3,'subscribed'=>0]);
 $allow=function(int $id,int $event)use($db,$bot){
