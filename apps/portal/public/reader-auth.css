@@ -6,3 +6,17 @@
 @media(max-width:600px){.portal-head .reader-link{font-size:11px;max-width:46px}}
 
 .reader-profile-avatar{display:block;width:96px;height:96px;object-fit:cover;border-radius:50%;margin:12px 0}
+
+.rp-identity{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-bottom:20px}
+.rp-identity h2{margin:0}.rp-identity p{margin:4px 0}
+.rp-section{border-top:1px solid #c6bda9;padding:20px 0;margin-top:12px}
+.rp-section h2{margin-top:0;font-size:1.35rem}
+.rp-field{display:flex;flex-direction:column;gap:5px;margin:12px 0;min-width:0}
+.rp-field input,.rp-field textarea,.rp-section select{font:inherit;width:100%;max-width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #c6bda9;border-radius:4px;background:#fff;color:#30363c}
+.rp-field textarea{resize:vertical}.rp-section button,.reader-page .rp-secondary{border:1px solid #192c3d;background:#192c3d;color:#fff;border-radius:4px}
+.rp-section .rp-secondary,.reader-page .rp-secondary{background:transparent;color:#192c3d}
+.rp-item{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap;border-bottom:1px solid #ddd6c9;padding:8px 0}
+.rp-item>form:first-child{flex:1;min-width:220px}
+.rp-item select,.rp-add select{margin-bottom:8px}
+.rp-add{margin-top:16px}.rp-muted{font-size:.9rem;color:#59636c}
+.rp-error{color:#8f2525}.rp-notice{color:#315d3b}

@@ -157,5 +157,5 @@ function reader_redirect(string $path): never {
 }
 function reader_page(string $title,string $html,int $status=200): never {
     http_response_code($status);
-    echo '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).' — Русь</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/reader-auth.css?v=2"></head><body><main class="wrap reader-page"><a href="/"><img src="/rus-logo.svg?v=4" width="172" height="52" alt="Русь"></a><h1>'.h($title).'</h1>'.$html.'<p><a href="/">На главную</a></p></main></body></html>';exit;
+    echo '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).' — Русь</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/reader-auth.css?v=3"></head><body><main class="wrap reader-page"><a href="/"><img src="/rus-logo.svg?v=4" width="172" height="52" alt="Русь"></a><h1>'.h($title).'</h1>'.$html.'<p><a href="/">На главную</a></p></main></body></html>';exit;
 }
