@@ -60,6 +60,4 @@
 .rs-tabs a{border:1px solid #c6bda9;padding:7px 10px;border-radius:4px;text-decoration:none}
 .rs-tabs a[aria-current="page"]{background:#192C3D;color:#F2F0E9}
 .rs-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px}.rs-actions form{margin:0}
-.ra-upload{margin:12px 0 20px}.ra-upload summary{cursor:pointer}.ra-upload form{margin:12px 0}
-.ra-browser{margin-top:8px}
 @media(max-width:600px){.rs-tile{padding:6px}.rs-tile a:last-child{padding:2px 6px}}

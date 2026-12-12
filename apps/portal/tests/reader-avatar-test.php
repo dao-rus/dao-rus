@@ -4,6 +4,9 @@ require __DIR__.'/../admin/reader-avatar.php';
 function check_avatar(bool $ok):void{if(!$ok)throw new RuntimeException('Avatar test failed');}
 $url='https://cdn4.telesco.pe/file/test_ABC-123.jpg';
 check_avatar(reader_avatar_url($url)===$url);
+$pending=['url'=>$url,'expires'=>time()+120,'ticket'=>str_repeat('a',64),'next'=>'/auth/profile.php'];
+check_avatar(reader_avatar_pending($pending)===$pending);
+foreach([null,[],array_replace($pending,['expires'=>time()-1]),array_replace($pending,['ticket'=>'old']),array_replace($pending,['url'=>'https://example.org/photo.jpg']),array_replace($pending,['next'=>[]])] as $bad)check_avatar(reader_avatar_pending($bad)===null);
 check_avatar(reader_avatar_url('https://t.me/i/userpic/320/sample.jpg')!==null);
 foreach(['http://cdn4.telesco.pe/file/x','https://cdn4.telesco.pe.evil.test/file/x','https://127.0.0.1/file/x','https://cdn4.telesco.pe@evil.test/file/x','https://cdn4.telesco.pe:8443/file/x','https://t.me/joinchat/x','https://t.me/i/userpic/x#y'] as $bad)check_avatar(reader_avatar_url($bad)===null);
 $im=imagecreatetruecolor(400,300);imagefill($im,0,0,imagecolorallocate($im,22,44,66));
@@ -23,6 +26,9 @@ if(in_array('--db-temp',$argv??[],true)){
     reader_avatar_store($db,$id,$webp);
     check_avatar(reader_avatar_exists($db,$id)&&reader_avatar_read($db,$id)===$webp);
     check_avatar(reader_avatar_read($db,'987654321')===null);
+    $db->exec("UPDATE portal_reader_avatars SET updated_at='2000-01-01 00:00:00'");
+    reader_avatar_store($db,$id,$webp);
+    check_avatar($db->query('SELECT updated_at FROM portal_reader_avatars')->fetchColumn()==='2000-01-01 00:00:00');
     reader_avatar_sync($db,['id'=>$id,'picture'=>'https://evil.test/image.jpg']);
     check_avatar(reader_avatar_read($db,$id)===$webp);
     check_avatar(reader_avatar_sync($db,['id'=>$id,'picture'=>null])==='missing');

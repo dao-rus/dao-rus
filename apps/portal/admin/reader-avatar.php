@@ -52,8 +52,8 @@ function reader_avatar_download(string $url): ?string {
     return null;
 }
 function reader_avatar_sync(PDO $db,array $p): string {
-    // Preserve a previously saved or manually uploaded photo if Telegram fails or
-    // shares no photo. The owner can explicitly remove the saved avatar.
+    // Preserve the last saved photo if Telegram fails or shares no photo.
+    // Retry automatically on the next successful login.
     try{
         $picture=$p['picture']??null;
         if($picture===null||$picture==='')return 'missing';
@@ -64,6 +64,7 @@ function reader_avatar_sync(PDO $db,array $p): string {
     }catch(Throwable $e){error_log('Reader avatar sync failed: '.get_class($e));return 'download_failed';}
 }
 function reader_avatar_store(PDO $db,string $id,string $photo): void {
+    if(reader_avatar_read($db,$id)===$photo)return;
     $q=$db->prepare('INSERT INTO portal_reader_avatars(telegram_user_id,avatar_webp,updated_at) VALUES (?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE avatar_webp=VALUES(avatar_webp),updated_at=UTC_TIMESTAMP()');
     $q->execute([$id,$photo]);
 }
@@ -77,23 +78,9 @@ function reader_avatar_read(PDO $db,string $id): ?string {
     $q=$db->prepare('SELECT avatar_webp FROM portal_reader_avatars WHERE telegram_user_id=?');$q->execute([$id]);$v=$q->fetchColumn();
     return is_string($v)&&$v!==''?$v:null;
 }
-function reader_avatar_controls(string $csrf,?string $notice,?array $source,bool $hasPhoto): string {
-    $messages=[
-        'saved'=>'Аватар сохранён.',
-        'missing'=>'Telegram не передал фотографию при входе.',
-        'unsupported'=>'Telegram передал ссылку на фотографию неподдерживаемого формата.',
-        'download_failed'=>'Сервер не смог загрузить фотографию Telegram.',
-        'invalid_file'=>'Выберите JPEG, PNG или WebP до 2 МБ и 2048 × 2048 пикселей.',
-        'upload_failed'=>'Не удалось сохранить фотографию.',
-        'removed'=>'Аватар удалён.',
-    ];
-    $out='';
-    if(isset($messages[$notice??'']))$out.='<p class="rp-muted" role="status">'.h($messages[$notice]).'</p>';
-    $url=reader_avatar_url($source['url']??null);
-    if($url!==null&&is_int($source['expires']??null)&&$source['expires']>time()){
-        $out.='<form class="ra-browser" method="post" action="/auth/avatar-upload.php" data-avatar-source="'.h($url).'" data-auto="'.(!empty($source['auto'])?'1':'0').'"><input type="hidden" name="csrf" value="'.h($csrf).'"><button type="submit" class="rp-secondary">Загрузить из Telegram через браузер</button></form><p id="avatar-import-status" class="rp-muted" role="status"></p><p><a href="'.h($url).'" rel="noreferrer" target="_blank">Открыть фотографию Telegram</a></p><script defer src="/reader-avatar.js?v=1"></script>';
-    }
-    $out.='<details class="ra-upload"'.(!$hasPhoto&&in_array($notice,['download_failed','unsupported','missing','invalid_file','upload_failed'],true)?' open':'').'><summary>Загрузить свой аватар</summary><form method="post" action="/auth/avatar-upload.php" enctype="multipart/form-data"><input type="hidden" name="csrf" value="'.h($csrf).'"><input type="hidden" name="action" value="upload"><label class="rp-field"><span>JPEG, PNG, WebP до 2 МБ</span><input type="file" name="avatar" accept="image/jpeg,image/png,image/webp" required></label><button type="submit">Сохранить фото</button></form>';
-    if($hasPhoto)$out.='<form method="post" action="/auth/avatar-upload.php"><input type="hidden" name="csrf" value="'.h($csrf).'"><input type="hidden" name="action" value="remove"><button type="submit" class="rp-secondary">Удалить аватар</button></form>';
-    return $out.'</details>';
+function reader_avatar_pending(mixed $value): ?array {
+    if(!is_array($value)||!is_int($value['expires']??null)||$value['expires']<=time()
+        ||!is_string($value['ticket']??null)||!preg_match('/^[a-f0-9]{64}$/D',$value['ticket'])
+        ||!is_string($value['next']??null)||reader_avatar_url($value['url']??null)===null)return null;
+    return $value;
 }

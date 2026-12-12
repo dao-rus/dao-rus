@@ -25,10 +25,10 @@ try {
     $name=rp_name($db,$p['id'],$p['name']);
     if(!session_regenerate_id(true))throw new RuntimeException('Session rotation failed');
     $_SESSION=['reader'=>['id'=>$p['id'],'name'=>$name,'username'=>$p['username'],'expires'=>time()+READER_TTL],'csrf'=>reader_b64(random_bytes(32))];
-    $_SESSION['avatar_notice']=$avatarResult;
-    if($avatarSource!==null)$_SESSION['avatar_source']=['url'=>$avatarSource,'expires'=>time()+600,'auto'=>true];
+    $next=reader_return($flow['return']);
+    if($avatarSource!==null)$_SESSION['avatar_source']=['url'=>$avatarSource,'expires'=>time()+120,'ticket'=>bin2hex(random_bytes(32)),'next'=>$next];
     session_write_close();
-    reader_redirect(reader_return($flow['return']));
+    reader_redirect($avatarSource!==null?'/auth/avatar-sync.php':$next);
 }catch(Throwable $e){
     error_log('Reader login callback: '.get_class($e));
     reader_page('Не удалось войти','<p>Попробуйте авторизоваться ещё раз.</p><p><a href="/auth/start.php">Войти через Telegram</a></p>',502);
