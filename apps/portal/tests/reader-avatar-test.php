@@ -25,7 +25,9 @@ if(in_array('--db-temp',$argv??[],true)){
     check_avatar(reader_avatar_read($db,'987654321')===null);
     reader_avatar_sync($db,['id'=>$id,'picture'=>'https://evil.test/image.jpg']);
     check_avatar(reader_avatar_read($db,$id)===$webp);
-    reader_avatar_sync($db,['id'=>$id,'picture'=>null]);
+    check_avatar(reader_avatar_sync($db,['id'=>$id,'picture'=>null])==='missing');
+    check_avatar(reader_avatar_read($db,$id)===$webp);
+    reader_avatar_remove($db,$id);
     check_avatar(!reader_avatar_exists($db,$id));
     $db->exec('DROP TEMPORARY TABLE portal_reader_avatars');
     echo "READER_AVATAR_DB_TEST_OK\n";

@@ -5,8 +5,9 @@ require __DIR__.'/../admin/reader-auth.php';
 require_once __DIR__.'/../admin/reader-profile.php';
 require_once __DIR__.'/../admin/reader-profile-ui.php';
 require_once __DIR__.'/../admin/reader-network.php';
+require_once __DIR__.'/../admin/reader-signals.php';
 ini_set('display_errors','0');
-reader_headers();
+reader_headers(true);
 $method=$_SERVER['REQUEST_METHOD']??'GET';
 if(!reader_canonical()){if($method!=='GET'){http_response_code(400);exit;}reader_redirect('/auth/profile.php');}
 if(!in_array($method,['GET','POST'],true)){header('Allow: GET, POST');http_response_code(405);exit;}
@@ -26,10 +27,13 @@ try {
     }
     $p=rp_load($db,$a['id']);$name=rp_name($db,$a['id'],$a['name']);
     $_SESSION['reader']['name']=$name;
+    $avatarNotice=is_string($_SESSION['avatar_notice']??null)?$_SESSION['avatar_notice']:null;
+    $avatarSource=is_array($_SESSION['avatar_source']??null)?$_SESSION['avatar_source']:null;
+    if($avatarSource!==null){if(($avatarSource['expires']??0)<=time()){unset($_SESSION['avatar_source']);$avatarSource=null;}else $_SESSION['avatar_source']['auto']=false;}
     session_write_close();
-    $roster=reader_roster($a['id']);$photo=rn_photo($name);$n=rn_settings($db,$a['id']);
-    try{if(reader_avatar_exists($db,$a['id']))$photo=rn_photo($name,'/auth/avatar.php');}catch(Throwable $e){error_log('Reader avatar status unavailable: '.get_class($e));}
-    $html='<div class="rp-identity">'.$photo.'<div><h2>'.h($name).'</h2><p>'.($a['username']?'@'.h($a['username']):'Вы вошли через Telegram').'</p><a href="/auth/start.php?next=%2Fauth%2Fprofile.php">Обновить аватар из Telegram</a></div></div><section class="rp-section"><h2>Членство в группах</h2>';
+    $roster=reader_roster($a['id']);$photo=rn_photo($name);$n=rn_settings($db,$a['id']);$hasPhoto=false;
+    try{if(reader_avatar_exists($db,$a['id'])){$hasPhoto=true;$photo=rn_photo($name,'/auth/avatar.php');}}catch(Throwable $e){error_log('Reader avatar status unavailable: '.get_class($e));}
+    $html='<div class="rp-identity">'.$photo.'<div><h2>'.h($name).'</h2><p>'.($a['username']?'@'.h($a['username']):'Вы вошли через Telegram').'</p><a href="/auth/start.php?next=%2Fauth%2Fprofile.php">Обновить аватар из Telegram</a></div></div>'.reader_avatar_controls($csrf,$avatarNotice,$avatarSource,$hasPhoto).'<section class="rp-section"><h2>Членство в группах</h2>';
     foreach(['dao'=>'ДАО Русь','hub'=>'Тени Руси'] as $k=>$label){
         $status=$roster[$k]??null;
         $html.='<p>'.h($label).': '.($status===true?'Участник':($status===false?'Не участник':'Нет данных')).'</p>';
@@ -40,6 +44,7 @@ try {
     $html.=rn_settings_form($n,$csrf);
     if(!empty($p['residence_name']))$html.='<p><strong>Моя сота:</strong> <a href="'.h(rn_link(['city'=>$p['residence_name']])).'">'.h($p['residence_name']).'</a></p>';
     $html.=rp_form($p,$csrf,$draft);
+    $html.=rs_matrix(rs_own($db,$a['id']));
     $html.='<form method="post" action="/auth/logout.php"><input type="hidden" name="csrf" value="'.h($csrf).'"><button type="submit" class="rp-secondary">Выйти</button></form>';
     reader_page('Личный кабинет',$html,$statusCode,'profile');
 }catch(Throwable $e){error_log('Reader profile: '.get_class($e));reader_page('Личный кабинет недоступен','<p>Попробуйте позже.</p>',503);}

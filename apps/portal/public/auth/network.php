@@ -4,6 +4,7 @@ require __DIR__.'/../admin/lib.php';
 require __DIR__.'/../admin/reader-auth.php';
 require __DIR__.'/../admin/reader-profile.php';
 require __DIR__.'/../admin/reader-network.php';
+require __DIR__.'/../admin/reader-signals.php';
 ini_set('display_errors','0');
 reader_headers();
 if(!reader_canonical()){reader_redirect('/auth/network.php');}
@@ -35,6 +36,8 @@ try{
             foreach($p['resources'] as $url)$html.='<li><a href="'.h($url).'" rel="noreferrer">'.h($url).'</a></li>';
             $html.='</ul></section>';
         }
+        $signals=rs_person($db,$p['public_id']);
+        if($signals){$html.='<section class="rp-section"><h2>Записи</h2>';foreach($signals as $s)$html.=rs_card($s);$html.='</section>';}
         reader_page('Профиль участника',$html,200,'network');
     }
     if(in_array($_GET['view']??null,['cells','interests'],true)&&!isset($_GET['city'])&&!isset($_GET['interest'])){

@@ -58,3 +58,5 @@
 Аватары: после install-reader-auth.php выполнить install-reader-avatar.php (CLI, вне webroot). Сохраняется только локальная WebP-копия из проверенного Telegram picture. Личный кабинет показывает собственный аватар; старые сессии обновляют его через ссылку повторного входа. Приватный реестр группы не изменяется. Тесты: tests/reader-auth-test.php и tests/reader-avatar-test.php.
 
 Ядро 2.0, этап 1: личный профиль, город, биография, интересы и сетевые ресурсы. Миграция install-reader-profile.php после миграций авторизации/аватара. См. AGENTS.md. Данные прежней PostgreSQL не импортируются.
+
+Ядро 2.0, этап 3: матрица записей и общий обмен. Миграция install-reader-signals.php после install-reader-network.php; тест tests/reader-signals-test.php. Аватары: браузерный импорт OIDC picture и ручная загрузка при недоступности CDN с сервера.

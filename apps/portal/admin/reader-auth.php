@@ -41,7 +41,7 @@ function reader_current(): ?array {
     return $a;
 }
 function reader_return(mixed $v): string {
-    if($v==='/auth/profile.php')return $v;
+    if(in_array($v,['/auth/profile.php','/auth/exchange.php'],true))return $v;
     if(!is_string($v)||strlen($v)>512||!preg_match('~^/(?:\?[^#]*)?$~D',$v))return '/';
     $query=parse_url($v,PHP_URL_QUERY);
     if(!is_string($query))return '/';
@@ -145,18 +145,18 @@ function reader_roster(string $id): ?array {
         return $out;
     }catch(Throwable $e){error_log('Reader roster unavailable: '.get_class($e));return null;}
 }
-function reader_headers(): void {
+function reader_headers(bool $avatarBrowser=false): void {
     header('Content-Type: text/html; charset=UTF-8');
     header('Cache-Control: no-store, private');
     header('X-Robots-Tag: noindex, nofollow');
     header('Referrer-Policy: no-referrer');
     header('X-Content-Type-Options: nosniff');
-    header("Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+    header("Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'".($avatarBrowser?"; script-src 'self'; connect-src 'self' https://*.telesco.pe https://t.me":''));
 }
 function reader_redirect(string $path): never {
     header('Location: '.READER_ORIGIN.$path,true,303);exit;
 }
 function reader_page(string $title,string $html,int $status=200,?string $section=null): never {
     http_response_code($status);
-    echo '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).' — Русь</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/reader-auth.css?v=5"></head><body><main class="wrap reader-page"><a href="/"><img src="/rus-logo.svg?v=4" width="172" height="52" alt="Русь"></a><h1>'.h($title).'</h1>'.($section!==null?reader_core_nav($section):'').$html.'<p><a href="/">На главную</a></p></main></body></html>';exit;
+    echo '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).' — Русь</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/reader-auth.css?v=6"></head><body><main class="wrap reader-page"><a href="/"><img src="/rus-logo.svg?v=4" width="172" height="52" alt="Русь"></a><h1>'.h($title).'</h1>'.($section!==null?reader_core_nav($section):'').$html.'<p><a href="/">На главную</a></p></main></body></html>';exit;
 }

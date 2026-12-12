@@ -6,7 +6,7 @@ function reader_core_nav(string $current): string {
         'profile'=>['Профиль','/auth/profile.php'],
         'network'=>['Сеть','/auth/network.php'],
         'cells'=>['Соты','/auth/network.php?view=cells'],
-        'exchange'=>['Обмен',null],
+        'exchange'=>['Обмен','/auth/exchange.php'],
         'code'=>['Кодекс',null],
         'veche'=>['Вече',null],
     ];

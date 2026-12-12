@@ -19,11 +19,14 @@ try {
     // Keep the flow session locked until code exchange is complete to prevent replay.
     $p=reader_exchange($code,$flow['verifier']);
     $db=db();reader_register($db,$p);
-    reader_avatar_sync($db,$p);
+    $avatarResult=reader_avatar_sync($db,$p);
+    $avatarSource=$avatarResult==='download_failed'?reader_avatar_url($p['picture']??null):null;
     require_once __DIR__.'/../admin/reader-profile.php';
     $name=rp_name($db,$p['id'],$p['name']);
     if(!session_regenerate_id(true))throw new RuntimeException('Session rotation failed');
     $_SESSION=['reader'=>['id'=>$p['id'],'name'=>$name,'username'=>$p['username'],'expires'=>time()+READER_TTL],'csrf'=>reader_b64(random_bytes(32))];
+    $_SESSION['avatar_notice']=$avatarResult;
+    if($avatarSource!==null)$_SESSION['avatar_source']=['url'=>$avatarSource,'expires'=>time()+600,'auto'=>true];
     session_write_close();
     reader_redirect(reader_return($flow['return']));
 }catch(Throwable $e){
