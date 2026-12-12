@@ -120,6 +120,11 @@ final class Hub
             require_once __DIR__.'/Broadcast.php';
             if (($subscription=Broadcast::subscription($this->db,$this->bot,$update)) !== null) return $subscription;
         } catch (\Throwable $e) { error_log('broadcast subscription failed'); return 'broadcast_subscription_error'; }
+        // Soft moderation is independent of admission, reputation and all existing routes.
+        try {
+            require_once __DIR__.'/Moderation.php';
+            Moderation::handle($this->db,$this->bot,$this->config,$update,$this->now());
+        } catch (\Throwable $e) { error_log('moderation failed'); }
         $extra = $this->extraGroup($update);
         if ($extra !== null) return $extra;
         $r = $update['chat_join_request'] ?? null;
