@@ -17,7 +17,7 @@ if(in_array('--db-temp',$argv??[],true)){
     require __DIR__.'/../admin/lib.php';
     $db=db();
     // Connection-local temporary table shadows the real table; no synthetic reader is persisted.
-    $db->exec('CREATE TEMPORARY TABLE portal_reader_avatars LIKE portal_reader_avatars');
+    $db->exec('CREATE TEMPORARY TABLE portal_reader_avatars (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY, avatar_webp MEDIUMBLOB NOT NULL, updated_at DATETIME NOT NULL) ENGINE=InnoDB');
     $id='123456789';
     check_avatar(!reader_avatar_exists($db,$id)&&reader_avatar_read($db,$id)===null);
     reader_avatar_store($db,$id,$webp);
