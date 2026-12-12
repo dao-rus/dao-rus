@@ -1,9 +1,9 @@
-/* Structural header layout: one row, right-hand portrait and independent rubric scroll. */
-.portal-head{flex-direction:row;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:clamp(10px,1.3vw,20px)}
+/* The portrait belongs to the full-width header, not to the centered navigation. */
+.portal-header{position:relative}
+.portal-head{width:calc(100% - 112px);flex-direction:row;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:clamp(10px,1.3vw,20px)}
 .portal-head .head-rubrics{flex:1 1 auto;min-width:0;flex-wrap:nowrap;gap:clamp(10px,1.3vw,20px);overflow-x:auto;white-space:nowrap;scrollbar-width:thin;padding-block:6px}
-.portal-head .head-rubrics a{flex:none}
-.portal-head .head-actions{display:flex;flex:none;align-items:center;gap:clamp(8px,1.3vw,16px);margin-left:auto}
-.portal-head .askinya-link{display:block;flex:none;width:44px;height:44px;border-radius:50%;overflow:hidden;box-shadow:0 0 0 1px var(--gold)}
-.portal-head .askinya-link img{display:block;width:100%;height:100%;object-fit:cover}
-@media(max-width:900px){.portal-head{min-height:70px;padding-block:10px}.portal-head .brand img{width:clamp(82px,16vw,145px)}.portal-head .core-link{font-size:13px;padding:6px 9px}}
-@media(max-width:600px){.portal-head{gap:7px;min-height:60px;padding-inline:10px}.portal-head .head-actions{gap:7px}.portal-head .brand img{width:82px}.portal-head .core-link{font-size:11px;padding:5px 6px}.portal-head .askinya-link{width:36px;height:36px}.portal-head .head-rubrics{font-size:13px}}
+.portal-head .head-rubrics a,.portal-head .core-link{flex:none}
+.portal-header>.askinya-link{position:absolute;right:12px;top:50%;transform:translateY(-50%);display:block;width:44px;height:44px;border-radius:50%;box-shadow:0 0 0 1px var(--gold)}
+.portal-header>.askinya-link img{display:block;width:100%;height:100%;object-fit:cover;border-radius:50%}
+@media(max-width:900px){.portal-head{width:calc(100% - 64px);margin-left:0;margin-right:64px;min-height:70px;padding-block:10px}.portal-head .brand img{width:clamp(82px,16vw,145px)}.portal-head .core-link{font-size:13px;padding:6px 9px}}
+@media(max-width:600px){.portal-head{width:calc(100% - 48px);margin-right:48px;gap:7px;min-height:60px;padding-inline:10px}.portal-head .brand img{width:82px}.portal-head .core-link{font-size:11px;padding:5px 6px}.portal-header>.askinya-link{right:6px;width:36px;height:36px}.portal-head .head-rubrics{font-size:13px}}
