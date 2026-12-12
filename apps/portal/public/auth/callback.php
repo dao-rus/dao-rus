@@ -18,7 +18,8 @@ try {
     if(!is_string($code)||strlen($code)>4096||$code===''||preg_match('/[\x00-\x20\x7f]/',$code))throw new RuntimeException('Invalid code');
     // Keep the flow session locked until code exchange is complete to prevent replay.
     $p=reader_exchange($code,$flow['verifier']);
-    reader_register(db(),$p);
+    $db=db();reader_register($db,$p);
+    reader_avatar_sync($db,$p);
     if(!session_regenerate_id(true))throw new RuntimeException('Session rotation failed');
     $_SESSION=['reader'=>['id'=>$p['id'],'name'=>$p['name'],'username'=>$p['username'],'expires'=>time()+READER_TTL],'csrf'=>reader_b64(random_bytes(32))];
     session_write_close();

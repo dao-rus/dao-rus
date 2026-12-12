@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 // Reader accounts are deliberately separate from CMS administrators and DAO rights.
+require_once __DIR__.'/reader-avatar.php';
 const READER_ORIGIN = 'https://daorus.org';
 const READER_CLIENT_ID = '8669261777';
 const READER_REDIRECT = READER_ORIGIN.'/auth/callback.php';
@@ -39,6 +40,7 @@ function reader_current(): ?array {
     return $a;
 }
 function reader_return(mixed $v): string {
+    if($v==='/auth/profile.php')return $v;
     if(!is_string($v)||strlen($v)>512||!preg_match('~^/(?:\?[^#]*)?$~D',$v))return '/';
     $query=parse_url($v,PHP_URL_QUERY);
     if(!is_string($query))return '/';
@@ -107,7 +109,7 @@ function reader_claims(string $jwt,array $jwks,?int $now=null): array {
     $name=mb_substr($name,0,255);
     $username=$claims['preferred_username']??null;
     if(!is_string($username)||!preg_match('/^[A-Za-z0-9_]{1,64}$/D',$username))$username=null;
-    return ['id'=>(string)$id,'subject'=>$sub,'name'=>$name!==''?$name:($username?'@'.$username:'Telegram'),'username'=>$username];
+    return ['id'=>(string)$id,'subject'=>$sub,'name'=>$name!==''?$name:($username?'@'.$username:'Telegram'),'username'=>$username,'picture'=>$claims['picture']??null];
 }
 function reader_exchange(string $code,string $verifier): array {
     $result=reader_fetch_json('/token',['grant_type'=>'authorization_code','code'=>$code,
@@ -155,5 +157,5 @@ function reader_redirect(string $path): never {
 }
 function reader_page(string $title,string $html,int $status=200): never {
     http_response_code($status);
-    echo '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).' — Русь</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/reader-auth.css"></head><body><main class="wrap reader-page"><a href="/"><img src="/rus-logo.svg?v=4" width="172" height="52" alt="Русь"></a><h1>'.h($title).'</h1>'.$html.'<p><a href="/">На главную</a></p></main></body></html>';exit;
+    echo '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).' — Русь</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/reader-auth.css?v=2"></head><body><main class="wrap reader-page"><a href="/"><img src="/rus-logo.svg?v=4" width="172" height="52" alt="Русь"></a><h1>'.h($title).'</h1>'.$html.'<p><a href="/">На главную</a></p></main></body></html>';exit;
 }

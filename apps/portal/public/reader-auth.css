@@ -4,3 +4,5 @@
 .reader-page button{font:inherit;padding:8px 18px;cursor:pointer}
 @media(max-width:900px){.portal-head .reader-link{font-size:13px;max-width:90px}}
 @media(max-width:600px){.portal-head .reader-link{font-size:11px;max-width:46px}}
+
+.reader-profile-avatar{display:block;width:96px;height:96px;object-fit:cover;border-radius:50%;margin:12px 0}
