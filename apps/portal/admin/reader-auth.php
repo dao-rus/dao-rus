@@ -2,6 +2,7 @@
 declare(strict_types=1);
 // Reader accounts are deliberately separate from CMS administrators and DAO rights.
 require_once __DIR__.'/reader-avatar.php';
+require_once __DIR__.'/reader-core-nav.php';
 const READER_ORIGIN = 'https://daorus.org';
 const READER_CLIENT_ID = '8669261777';
 const READER_REDIRECT = READER_ORIGIN.'/auth/callback.php';
@@ -155,7 +156,7 @@ function reader_headers(): void {
 function reader_redirect(string $path): never {
     header('Location: '.READER_ORIGIN.$path,true,303);exit;
 }
-function reader_page(string $title,string $html,int $status=200): never {
+function reader_page(string $title,string $html,int $status=200,?string $section=null): never {
     http_response_code($status);
-    echo '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).' — Русь</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/reader-auth.css?v=3"></head><body><main class="wrap reader-page"><a href="/"><img src="/rus-logo.svg?v=4" width="172" height="52" alt="Русь"></a><h1>'.h($title).'</h1>'.$html.'<p><a href="/">На главную</a></p></main></body></html>';exit;
+    echo '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).' — Русь</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/reader-auth.css?v=4"></head><body><main class="wrap reader-page"><a href="/"><img src="/rus-logo.svg?v=4" width="172" height="52" alt="Русь"></a><h1>'.h($title).'</h1>'.($section!==null?reader_core_nav($section):'').$html.'<p><a href="/">На главную</a></p></main></body></html>';exit;
 }

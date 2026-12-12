@@ -20,3 +20,12 @@
 .rp-item select,.rp-add select{margin-bottom:8px}
 .rp-add{margin-top:16px}.rp-muted{font-size:.9rem;color:#59636c}
 .rp-error{color:#8f2525}.rp-notice{color:#315d3b}
+
+/* Shared navigation inside the authenticated DAO sections. */
+.reader-core-nav{display:flex;align-items:center;gap:0;flex-wrap:wrap;background:#192C3D;border-radius:4px;padding:4px 8px;margin:0 0 24px;color:#F2F0E9}
+.reader-core-nav a,.reader-core-nav span{display:block;white-space:nowrap;padding:11px 12px;font-size:15px;font-weight:500;line-height:1.35}
+.reader-core-nav a{color:#F2F0E9;text-decoration:none}
+.reader-core-nav a[aria-current="page"]{color:#C2A36B;text-decoration:underline;text-underline-offset:5px;font-weight:600}
+.reader-core-nav a:hover,.reader-core-nav a:focus-visible{color:#C2A36B}
+.reader-core-nav .reader-core-disabled{color:#B4BEC6;cursor:default}
+@media(max-width:600px){.reader-core-nav{padding:3px 4px;margin-bottom:18px}.reader-core-nav a,.reader-core-nav span{padding:9px 10px;font-size:14px}}

@@ -37,5 +37,5 @@ try {
     elseif(($_GET['saved']??null)==='1')$html.='<p class="rp-notice" role="status">Изменения сохранены.</p>';
     $html.=rp_form($p,$csrf,$draft);
     $html.='<form method="post" action="/auth/logout.php"><input type="hidden" name="csrf" value="'.h($csrf).'"><button type="submit" class="rp-secondary">Выйти</button></form>';
-    reader_page('Личный кабинет',$html,$statusCode);
+    reader_page('Личный кабинет',$html,$statusCode,'profile');
 }catch(Throwable $e){error_log('Reader profile: '.get_class($e));reader_page('Личный кабинет недоступен','<p>Попробуйте позже.</p>',503);}
