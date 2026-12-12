@@ -59,6 +59,18 @@ final class Community
             $anyGroup || (string)($update['message_reaction']['chat']['id'] ?? '') === $this->config['chat_id'] ? ($update['message_reaction']['user'] ?? null) : null,
         ];
         foreach ($users as $u) if (is_array($u)) $this->rememberUser($u);
+        // Group visibility alone is not evidence that a person opened the bot.
+        if (!$anyGroup && empty($this->config['group_only'])) {
+            $m=$update['message']??null;
+            $cb=$update['callback_query']??null;
+            $private=$m['chat']??$cb['message']['chat']??null;
+            $from=$m['from']??$cb['from']??null;
+            if (($private['type']??null)==='private' && Hub::userId($from['id']??null)
+                && ($private['id']??null)===$from['id'] && empty($from['is_bot'])) {
+                $this->query('UPDATE trh_people SET private_contact_at=COALESCE(private_contact_at,?) WHERE hub_id=? AND telegram_user_id=?',
+                    [$this->now(),$this->hub(),(string)$from['id']]);
+            }
+        }
     }
 
     public function rememberUser(array $u): void

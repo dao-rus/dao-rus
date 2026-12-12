@@ -37,7 +37,7 @@ function broadcast_admin(): void
     catch(Throwable $e){$error='Операция недоступна. Проверьте конфигурацию и таблицы оповещений.';unset($db);}
     if($error!=='')echo '<p class="error">'.h($error).'</p>';
     if($notice!=='')echo '<p role="status">'.h($notice).'</p>';
-    echo '<p>Служебные оповещения отправляются вручную по необходимости. Новые участники дают согласие при приёме; действующие участники могут один раз разрешить сообщения по ссылке <a href="https://t.me/Daorus_bot?start=notifications" target="_blank" rel="noopener noreferrer">@Daorus_bot</a>. Отказ от необязательных сообщений: <code>/unsubscribe</code>. Наличие в реестре не означает согласие или техническую доступность личного чата.</p>';
+    echo '<p>Служебные оповещения отправляются вручную по необходимости. Новые участники дают согласие при приёме; действующие участники и люди группы 0 могут разрешить сообщения по ссылке <a href="https://t.me/Daorus_bot?start=notifications" target="_blank" rel="noopener noreferrer">@Daorus_bot</a>. Отказ от необязательных сообщений: <code>/unsubscribe</code>. Группа 0 включает только известные личные контакты вне обоих чатов. Наличие в реестре не означает согласие или техническую доступность личного чата.</p>';
     if(isset($db)){
         $labels=\TeniRusi\Broadcast::AUDIENCES;
         echo '<form method="post" class="panel"><input type="hidden" name="csrf" value="'.h(csrf()).'"><h2>Новое сообщение</h2><label>Аудитория<select name="audience">';
@@ -45,7 +45,7 @@ function broadcast_admin(): void
         echo '</select></label><label>Текст<textarea name="body" rows="8" maxlength="3800" required>'.h($values['body']).'</textarea></label><label>Название кнопки (необязательно)<input name="button_label" maxlength="64" value="'.h($values['button_label']).'"></label><label>HTTPS-ссылка кнопки<input name="button_url" type="url" maxlength="1000" value="'.h($values['button_url']).'"></label><button name="action" value="mail-preview">Предпросмотр</button></form>';
         if($preview!==null){
             $key=$_SESSION['mail_preview']['key'];
-            echo '<div class="panel"><h2>Предпросмотр</h2><p>'.h($labels[$preview['audience']]).': '.$counts['subscribed'].' разрешили из '.$counts['members'].' участников.</p><p>'.nl2br(h($preview['body'])).'</p><p>Отказаться от необязательных оповещений: /unsubscribe</p>';
+            echo '<div class="panel"><h2>Предпросмотр</h2><p>'.h($labels[$preview['audience']]).': '.$counts['subscribed'].' разрешили из '.$counts['members'].' человек.</p><p>'.nl2br(h($preview['body'])).'</p><p>Отказаться от необязательных оповещений: /unsubscribe</p>';
             if($preview['button_url']!==null)echo '<p><a href="'.h($preview['button_url']).'" target="_blank" rel="noopener noreferrer">'.h($preview['button_label']).'</a></p>';
             echo '<form method="post"><input type="hidden" name="csrf" value="'.h(csrf()).'"><input type="hidden" name="key" value="'.h($key).'"><button name="action" value="mail-test">Тест Хранителю</button> <button name="action" value="mail-launch"'.($counts['subscribed']===0?' disabled':'').'>Отправить оповещение</button></form><p>Отправляется сохранённый предпросмотр. Для изменения текста или аудитории создайте новый предпросмотр. Состав получателей проверяется ещё раз при отправке.</p></div>';
         }

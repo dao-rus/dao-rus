@@ -5,9 +5,9 @@ require_once __DIR__.'/roster-profile.php';
 function roster_admin(): void
 {
     $filter=$_GET['group']??'all';
-    if (!in_array($filter,['all','dao','hub','both','hub-only'],true)) $filter='all';
-    $labels=['all'=>'Все','dao'=>'ДАО Русь','hub'=>'Тени Руси','both'=>'Обе группы','hub-only'=>'Только хаб'];
-    $dateCols=match($filter){'dao'=>['dao'],'hub','hub-only'=>['hub'],default=>['dao','hub']};
+    if (!in_array($filter,['all','dao','hub','both','hub-only','zero'],true)) $filter='all';
+    $labels=['all'=>'Все','dao'=>'ДАО Русь','hub'=>'Тени Руси','both'=>'Обе группы','hub-only'=>'Только хаб','zero'=>'Группа 0'];
+    $dateCols=match($filter){'zero'=>[],'dao'=>['dao'],'hub','hub-only'=>['hub'],default=>['dao','hub']};
     $sort=$_GET['sort']??'name';
     if (!in_array($sort,array_merge(['name','verification'],$dateCols),true)) $sort='name';
     $dir=($_GET['dir']??'')==='desc'?'desc':'asc';
@@ -30,7 +30,7 @@ function roster_admin(): void
         }
         page_top('Участники');
         $rendered=true;
-        echo '<p>Реестр членства в Telegram. Импорт и события вступления не означают принятия Кодекса или верификации.</p>';
+        echo '<p>Реестр сети. Группа 0 — люди, общавшиеся с Приёмной в личке и не числящиеся ни в одном из двух чатов. Наличие в реестре не означает принятия Кодекса, верификации или согласия на оповещения.</p>';
     echo '<p>';
     foreach ($labels as $key=>$label) echo '<a href="?section=roster&amp;group='.h($key).'&amp;sort='.h($sort).'&amp;dir='.$dir.'">'.h($label).'</a> &nbsp; ';
     echo '</p>';
@@ -45,9 +45,16 @@ function roster_admin(): void
             $people[$id][$group.'_join']=$r['joined_at']!==null?(int)$r['joined_at']:null;
             $people[$id]['at']=max($people[$id]['at'],(int)$r['observed_at']);
         }
-        $hc=$dc=$both=0;
-        foreach ($people as $p) { $hc+=(int)$p['hub'];$dc+=(int)$p['dao'];$both+=(int)($p['hub']&&$p['dao']); }
-        echo '<p>Известные действующие участники: '.count($people).' · ДАО: '.$dc.' · Хаб: '.$hc.' · Обе группы: '.$both.'. До полной выгрузки реестр неполон.</p>';
+        $q=$db->prepare('SELECT p.telegram_user_id,p.username,p.private_contact_at,p.updated_at,m.verification_status FROM trh_people p LEFT JOIN trh_member_profiles m ON m.telegram_user_id=p.telegram_user_id WHERE p.hub_id=? AND p.private_contact_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM trh_roster_membership r WHERE r.telegram_user_id=p.telegram_user_id AND r.hub_id IN (?,?) AND r.is_member=1)');
+        $q->execute([$hub,$hub,$dao]);
+        foreach($q as $r){
+            $id=$r['telegram_user_id'];
+            if(isset($people[$id]))continue;
+            $people[$id]=['username'=>is_string($r['username'])&&preg_match('/^[A-Za-z0-9_]{1,64}$/D',$r['username'])?$r['username']:null,'hub'=>false,'dao'=>false,'at'=>(int)$r['updated_at'],'verification'=>roster_verification($r['verification_status']),'hub_join'=>null,'dao_join'=>null];
+        }
+        $hc=$dc=$both=$zero=0;
+        foreach ($people as $p) { $hc+=(int)$p['hub'];$dc+=(int)$p['dao'];$both+=(int)($p['hub']&&$p['dao']);$zero+=(int)(!$p['hub']&&!$p['dao']); }
+        echo '<p>Известные люди в сети: '.count($people).' · ДАО: '.$dc.' · Хаб: '.$hc .' · Обе группы: '.$both.' · Группа 0: '.$zero.'. Реестр отражает известное боту членство.</p>';
         uksort($people,static function($a,$b) use ($people,$sort,$dir): int {
             if($sort==='verification'){
                 $rank=['unverified'=>0,'verified'=>1,'unknown'=>2];
@@ -67,9 +74,9 @@ function roster_admin(): void
         echo '<p>Нажмите заголовок столбца для сортировки. Неизвестные даты и статусы верификации всегда в конце списка.</p>';
         echo '<div class="panel"><table><thead><tr><th>'.$sortLink('name','Профиль Telegram').'</th><th>ДАО</th><th>Хаб</th><th>'.$sortLink('verification','Верификация').'</th>';
         foreach($dateCols as $col) echo '<th>'.$sortLink($col,$col==='dao'?'Вступление в ДАО':'Вступление в хаб').'</th>';
-        echo '<th>Проверено (UTC)</th></tr></thead><tbody>';
+        echo '<th>Последние сведения (UTC)</th></tr></thead><tbody>';
         foreach ($people as $id=>$p) {
-            if (($filter==='dao'&&!$p['dao'])||($filter==='hub'&&!$p['hub'])||($filter==='both'&&!($p['hub']&&$p['dao']))||($filter==='hub-only'&&(!$p['hub']||$p['dao']))) continue;
+            if (($filter==='dao'&&!$p['dao'])||($filter==='hub'&&!$p['hub'])||($filter==='both'&&!($p['hub']&&$p['dao']))||($filter==='hub-only'&&(!$p['hub']||$p['dao']))||($filter==='zero'&&($p['hub']||$p['dao']))) continue;
             $url=$back.'&profile='.$id;
             $label=$p['username']?'@'.$p['username']:'ID '.$id.' (без @username)';
             echo '<tr><td><a href="'.h($url).'">'.h($label).'</a></td><td>'.($p['dao']?'Да':'—').'</td><td>'.($p['hub']?'Да':'—').'</td><td>'.h(roster_verification_labels()[$p['verification']]).'</td>';

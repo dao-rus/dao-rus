@@ -43,8 +43,13 @@ function roster_profile_page(PDO $db,string $hub,string $dao,string $id,string $
     if(!preg_match('/^[1-9][0-9]{0,15}$/D',$id)){http_response_code(404);page_top('Участник не найден');bottom();exit;}
     $q=$db->prepare('SELECT r.hub_id,r.is_member,r.joined_at,r.left_at,r.observed_at,p.username FROM trh_roster_membership r LEFT JOIN trh_people p ON p.hub_id=r.hub_id AND p.telegram_user_id=r.telegram_user_id WHERE r.telegram_user_id=? AND r.hub_id IN (?,?) ORDER BY p.updated_at DESC');
     $q->execute([$id,$hub,$dao]);$rows=$q->fetchAll();
-    if(!$rows){http_response_code(404);page_top('Участник не найден');bottom();exit;}
-    $username=$rows[0]['username']??null;
+    $q=$db->prepare('SELECT username,private_contact_at FROM trh_people WHERE hub_id=? AND telegram_user_id=?');
+    $q->execute([$hub,$id]);$contact=$q->fetch();
+    $privateAt=$contact['private_contact_at']??null;
+    if(!$rows&&$privateAt===null){http_response_code(404);page_top('Участник не найден');bottom();exit;}
+    $inGroup=false;
+    foreach($rows as $r)if((int)$r['is_member']===1)$inGroup=true;
+    $username=$contact?$contact['username']:($rows[0]['username']??null);
     if(!is_string($username)||!preg_match('/^[A-Za-z0-9_]{1,64}$/D',$username))$username=null;
     $label=$username?'@'.$username:'ID '.$id.' (без @username)';
     $url=$username?'https://t.me/'.$username:'tg://user?id='.$id;
@@ -63,6 +68,8 @@ function roster_profile_page(PDO $db,string $hub,string $dao,string $id,string $
     echo '<p>Верификация: <strong>'.h(roster_verification_labels()[roster_verification($profile['verification_status'])]).'</strong></p>';
     if($profile['verification_recorded_at']!==null)echo '<p>Отметка внесена: '.h(gmdate('d.m.Y H:i',$profile['verification_recorded_at'])).' UTC</p>';
     foreach(['full_name'=>'ФИО','city'=>'Город','occupation'=>'Занятие','about'=>'О себе'] as $key=>$title)if(!empty($profile[$key]))echo '<p><strong>'.h($title).':</strong> '.nl2br(h($profile[$key])).'</p>';
+    if($privateAt!==null)echo '<p>Личный контакт с Приёмной: '.h(gmdate('d.m.Y H:i',$privateAt)).' UTC'.(!$inGroup?' · Группа 0':'').'</p>';
+    if(!$rows)echo '<p>Нет сведений о членстве в чатах.</p>';
     echo '<h3>Членство</h3><table><thead><tr><th>Группа</th><th>Статус</th><th>Вступление</th><th>Выход</th><th>Проверено (UTC)</th></tr></thead><tbody>';
     foreach($rows as $r)echo '<tr><td>'.($r['hub_id']===$dao?'ДАО Русь':'Тени Руси').'</td><td>'.($r['is_member']?'Состоит':'Не состоит').'</td><td>'.($r['joined_at']!==null?h(gmdate('d.m.Y',$r['joined_at'])):'Неизвестно').'</td><td>'.($r['left_at']!==null?h(gmdate('d.m.Y',$r['left_at'])):'—').'</td><td>'.h(gmdate('Y-m-d H:i',$r['observed_at'])).'</td></tr>';
     echo '</tbody></table></div>';
