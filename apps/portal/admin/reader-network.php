@@ -1,0 +1,92 @@
+<?php
+declare(strict_types=1);
+// Only explicitly listed, authenticated portal accounts appear in the network.
+// Roster and admin-only profiles are never a source of public profile information.
+function rn_settings(PDO $db,string $id): array {
+    $q=$db->prepare('SELECT public_id,listed,show_avatar,show_contact FROM portal_reader_network WHERE telegram_user_id=?');
+    $q->execute([$id]);return $q->fetch()?:['public_id'=>null,'listed'=>0,'show_avatar'=>0,'show_contact'=>0];
+}
+function rn_save(PDO $db,string $id,array $post): void {
+    $flags=[];
+    foreach(['listed','show_avatar','show_contact'] as $k){
+        $v=$post[$k]??'0';
+        if(!is_string($v)||!in_array($v,['0','1'],true))throw new InvalidArgumentException('Некорректные настройки сети.');
+        $flags[]=(int)$v;
+    }
+    $q=$db->prepare('INSERT INTO portal_reader_network(telegram_user_id,public_id,listed,show_avatar,show_contact,updated_at) VALUES (?,?,?,?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE listed=VALUES(listed),show_avatar=VALUES(show_avatar),show_contact=VALUES(show_contact),updated_at=UTC_TIMESTAMP()');
+    $q->execute([$id,bin2hex(random_bytes(16)),...$flags]);
+}
+function rn_public_id(mixed $v): bool {return is_string($v)&&preg_match('/^[a-f0-9]{32}$/D',$v)===1;}
+function rn_link(array $params=[]): string {return '/auth/network.php'.($params?'?'.http_build_query($params,'','&',PHP_QUERY_RFC3986):'');}
+function rn_filters(array $params): array {
+    $out=[];
+    foreach(['q'=>100,'city'=>200,'interest'=>80] as $k=>$max){
+        $v=rp_text($params[$k]??'',$max);
+        if($v!=='')$out[$k]=$v;
+    }
+    if(isset($out['city'],$out['interest']))throw new InvalidArgumentException('Выберите одно сообщество.');
+    return $out;
+}
+function rn_base(): string {
+    return " FROM portal_reader_network n JOIN portal_readers r ON r.telegram_user_id=n.telegram_user_id LEFT JOIN portal_reader_profiles p ON p.telegram_user_id=r.telegram_user_id WHERE n.listed=1";
+}
+function rn_columns(): string {
+    return "n.public_id,COALESCE(p.display_name,r.display_name) AS name,
+ CASE WHEN n.show_contact=1 THEN r.username ELSE NULL END AS username,
+ CASE WHEN p.facts_visibility='members' THEN p.residence_name ELSE NULL END AS city,
+ CASE WHEN p.facts_visibility='members' THEN p.occupation ELSE NULL END AS occupation,
+ (n.show_avatar=1 AND EXISTS(SELECT 1 FROM portal_reader_avatars a WHERE a.telegram_user_id=r.telegram_user_id)) AS has_avatar";
+}
+function rn_list(PDO $db,array $filters,int $page=1): array {
+    $sql='SELECT '.rn_columns().rn_base();$args=[];
+    if(isset($filters['q'])){
+        $s='%'.strtr($filters['q'],['!'=>'!!','%'=>'!%','_'=>'!_']).'%';
+        $sql.=" AND (COALESCE(CONVERT(p.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci,CONVERT(r.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci) LIKE ? ESCAPE '!' OR (n.show_contact=1 AND CONVERT(r.username USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '!'))";$args[]=$s;$args[]=$s;
+        // An optional leading @ is only meaningful for disclosed usernames.
+        $usernameQuery=ltrim($filters['q'],'@');
+        $args[count($args)-1]=$usernameQuery===''?'@':'%'.strtr($usernameQuery,['!'=>'!!','%'=>'!%','_'=>'!_']).'%';
+    }
+    if(isset($filters['city'])){$sql.=" AND p.facts_visibility='members' AND p.residence_key=?";$args[]=rp_key($filters['city']);}
+    if(isset($filters['interest'])){$sql.=" AND EXISTS(SELECT 1 FROM portal_reader_interests i WHERE i.telegram_user_id=r.telegram_user_id AND i.visibility='members' AND i.normalized_label=?)";$args[]=rp_key($filters['interest']);}
+    $offset=(max(1,min(1000,$page))-1)*50;
+    $q=$db->prepare($sql.' ORDER BY name,n.public_id LIMIT 51 OFFSET '.$offset);$q->execute($args);
+    return $q->fetchAll();
+}
+function rn_person(PDO $db,string $public): ?array {
+    if(!rn_public_id($public))return null;
+    $sql='SELECT '.rn_columns().",CASE WHEN p.bio_visibility='members' THEN p.bio ELSE NULL END AS bio".rn_base().' AND n.public_id=?';
+    $q=$db->prepare($sql);$q->execute([$public]);$p=$q->fetch();
+    if(!$p)return null;
+    $q=$db->prepare("SELECT i.label FROM portal_reader_interests i JOIN portal_reader_network n ON n.telegram_user_id=i.telegram_user_id WHERE n.public_id=? AND n.listed=1 AND i.visibility='members' ORDER BY i.id");
+    $q->execute([$public]);$p['interests']=$q->fetchAll(PDO::FETCH_COLUMN);
+    $q=$db->prepare("SELECT i.url FROM portal_reader_resources i JOIN portal_reader_network n ON n.telegram_user_id=i.telegram_user_id WHERE n.public_id=? AND n.listed=1 AND i.visibility='members' ORDER BY i.id");
+    $q->execute([$public]);$p['resources']=$q->fetchAll(PDO::FETCH_COLUMN);
+    return $p;
+}
+function rn_groups(PDO $db,bool $cities): array {
+    if($cities)$sql="SELECT MIN(p.residence_name) AS label,COUNT(*) AS total FROM portal_reader_profiles p JOIN portal_reader_network n ON n.telegram_user_id=p.telegram_user_id WHERE n.listed=1 AND p.facts_visibility='members' AND p.residence_key IS NOT NULL GROUP BY p.residence_key ORDER BY total DESC,label LIMIT 500";
+    else $sql="SELECT MIN(i.label) AS label,COUNT(*) AS total FROM portal_reader_interests i JOIN portal_reader_network n ON n.telegram_user_id=i.telegram_user_id WHERE n.listed=1 AND i.visibility='members' GROUP BY i.normalized_label ORDER BY total DESC,label LIMIT 500";
+    return $db->query($sql)->fetchAll();
+}
+function rn_avatar(PDO $db,string $public): ?string {
+    if(!rn_public_id($public))return null;
+    $q=$db->prepare('SELECT a.avatar_webp FROM portal_reader_avatars a JOIN portal_reader_network n ON n.telegram_user_id=a.telegram_user_id WHERE n.public_id=? AND n.listed=1 AND n.show_avatar=1');
+    $q->execute([$public]);$v=$q->fetchColumn();
+    return is_string($v)&&$v!==''?$v:null;
+}
+function rn_initials(string $name): string {
+    $parts=preg_split('/\s+/u',trim($name),-1,PREG_SPLIT_NO_EMPTY)?:[];
+    return mb_strtoupper(implode('',array_map(static fn($v)=>mb_substr($v,0,1),array_slice($parts,0,2))),'UTF-8')?:'·';
+}
+function rn_photo(string $name,?string $src=null): string {
+    return $src!==null?'<img class="reader-profile-avatar" src="'.h($src).'" width="96" height="96" alt="">':'<span class="reader-profile-avatar rp-initials" aria-hidden="true">'.h(rn_initials($name)).'</span>';
+}
+function rn_settings_form(array $n,string $csrf): string {
+    $s='<section class="rp-section"><h2>Видимость в сети</h2><form method="post" action="/auth/profile.php">'.rp_hidden($csrf,'network_settings');
+    foreach(['listed'=>'Показывать мой профиль вошедшим на портал','show_avatar'=>'Показывать аватар в сети','show_contact'=>'Показывать ссылку на мой Telegram'] as $key=>$label){
+        $s.='<label class="rn-check"><input type="checkbox" name="'.$key.'" value="1"'.(!empty($n[$key])?' checked':'').'> '.h($label).'</label>';
+    }
+    $s.='<p class="rp-muted">В сети будет видно отображаемое имя и сведения, для которых вы выбрали «Вошедшим на портал». Город и интересы сформируют связи с сообществами. Без первого флажка профиль не виден другим. Возраст, образование и семейное положение пока доступны только вам.</p><button type="submit">Сохранить видимость</button></form>';
+    if(!empty($n['listed'])&&rn_public_id($n['public_id']??null))$s.='<p><a href="'.h(rn_link(['person'=>$n['public_id']])).'">Мой профиль в сети →</a></p>';
+    return $s.'</section>';
+}

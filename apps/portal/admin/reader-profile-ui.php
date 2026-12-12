@@ -19,7 +19,7 @@ function rp_items(array $p,string $csrf,bool $interest,array $draft=[]): string 
     foreach($items as $item){
         $id=(string)$item['id'];$v=$item[$field];$vis=$item['visibility'];
         if(($draft['action']??null)==='edit_'.$type&&($draft['item_id']??null)===$id){$v=is_string($draft[$field]??null)?$draft[$field]:$v;$vis=is_string($draft['visibility']??null)?$draft['visibility']:$vis;}
-        $out.='<div class="rp-item"><form method="post" action="/auth/profile.php">'.rp_hidden($csrf,'edit_'.$type,$id).rp_input($field,$label,$v,$max,$inputType).rp_vis_select('visibility',$vis).'<button type="submit">Сохранить</button></form><form method="post" action="/auth/profile.php">'.rp_hidden($csrf,'delete_'.$type,$id).'<button type="submit" class="rp-secondary">Удалить</button></form></div>';
+        $out.='<div class="rp-item">'.($interest?'<p class="rn-own-interest"><a href="'.h(rn_link(['interest'=>$item['label']])).'">'.h($item['label']).'</a></p>':'').'<form method="post" action="/auth/profile.php">'.rp_hidden($csrf,'edit_'.$type,$id).rp_input($field,$label,$v,$max,$inputType).rp_vis_select('visibility',$vis).'<button type="submit">Сохранить</button></form><form method="post" action="/auth/profile.php">'.rp_hidden($csrf,'delete_'.$type,$id).'<button type="submit" class="rp-secondary">Удалить</button></form></div>';
     }
     $adding=($draft['action']??null)==='add_'.$type;
     return $out.'<form class="rp-add" method="post" action="/auth/profile.php">'.rp_hidden($csrf,'add_'.$type).rp_input($field,$label,$adding&&is_string($draft[$field]??null)?$draft[$field]:'',$max,$inputType).rp_vis_select('visibility',$adding&&is_string($draft['visibility']??null)?$draft['visibility']:'private').'<button type="submit">Добавить</button></form></section>';
@@ -31,11 +31,11 @@ function rp_form(array $p,string $csrf,array $draft=[]): string {
     $out='<section class="rp-section"><h2>Мой профиль</h2><form method="post" action="/auth/profile.php">'.rp_hidden($csrf,'save_profile')
         .rp_input('display_name','Отображаемое имя (пусто — имя Telegram)',$p['display_name'],255)
         .'<label class="rp-field"><span>О себе</span><textarea name="bio" maxlength="2000" rows="5">'.h($p['bio']).'</textarea></label><label class="rp-field"><span>Кому видна биография</span>'.rp_vis_select('bio_visibility',$p['bio_visibility']).'</label>'
-        .rp_input('residence_name','Место жительства (будущая сота)',$p['residence_name'],200)
+        .rp_input('residence_name','Место жительства (сота)',$p['residence_name'],200)
         .rp_input('occupation','Род занятий',$p['occupation'],255)
         .rp_input('education','Образование',$p['education'],255)
         .rp_input('family_status','Семейное положение',$p['family_status'],100)
         .rp_input('age','Возраст',$p['age'],3)
-        .'<label class="rp-field"><span>Кому видны сведения о себе и городе</span>'.rp_vis_select('facts_visibility',$p['facts_visibility']).'</label><p class="rp-muted">Город и интересы позволят находить людей в сотах и сообществах. Пока данные видны только вам; выбранные настройки будут действовать после открытия сети.</p><button type="submit">Сохранить профиль</button></form></section>';
+        .'<label class="rp-field"><span>Кому видны сведения о себе и городе</span>'.rp_vis_select('facts_visibility',$p['facts_visibility']).'</label><p class="rp-muted">Город и интересы связывают вас с сотами и сообществами. Другие увидят только сведения с разрешённой видимостью, если вы включили показ профиля в сети.</p><button type="submit">Сохранить профиль</button></form></section>';
     return $out.rp_items($p,$csrf,true,$draft).rp_items($p,$csrf,false,$draft);
 }

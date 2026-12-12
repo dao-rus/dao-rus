@@ -4,8 +4,8 @@ declare(strict_types=1);
 function reader_core_nav(string $current): string {
     $items=[
         'profile'=>['Профиль','/auth/profile.php'],
-        'network'=>['Сеть',null],
-        'cells'=>['Соты',null],
+        'network'=>['Сеть','/auth/network.php'],
+        'cells'=>['Соты','/auth/network.php?view=cells'],
         'exchange'=>['Обмен',null],
         'code'=>['Кодекс',null],
         'veche'=>['Вече',null],

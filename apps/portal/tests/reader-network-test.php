@@ -1,0 +1,49 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/../admin/lib.php';
+require __DIR__.'/../admin/reader-profile.php';
+require __DIR__.'/../admin/reader-profile-ui.php';
+require __DIR__.'/../admin/reader-network.php';
+function rn_check(bool $v):void{if(!$v)throw new RuntimeException('Network test failed');}
+rn_check(rn_initials('Иван Иванов')==='ИИ');
+rn_check(str_contains(rn_photo('Иван Иванов'),'ИИ'));
+rn_check(rn_public_id(str_repeat('a',32))&&!rn_public_id('123456'));
+rn_check(rn_filters(['city'=>'  Нижний   Новгород '])===['city'=>'Нижний Новгород']);
+if(in_array('--db-temp',$argv??[],true)){
+    $db=db();
+    $db->exec('CREATE TEMPORARY TABLE portal_readers (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,display_name VARCHAR(255),username VARCHAR(64)) ENGINE=InnoDB');
+    $db->exec('CREATE TEMPORARY TABLE portal_reader_avatars (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,avatar_webp MEDIUMBLOB) ENGINE=InnoDB');
+    foreach(['reader-profile-schema.sql','reader-network-schema.sql'] as $schema){
+        foreach(explode(';',file_get_contents(__DIR__.'/../'.$schema)) as $sql){
+            $sql=trim($sql);if($sql==='')continue;
+            $sql=str_replace('CREATE TABLE IF NOT EXISTS','CREATE TEMPORARY TABLE',$sql);
+            $sql=preg_replace('/,\s*FOREIGN KEY \(telegram_user_id\) REFERENCES portal_readers\(telegram_user_id\) ON DELETE CASCADE/','',$sql);
+            $db->exec($sql);
+        }
+    }
+    $db->exec("INSERT INTO portal_readers VALUES ('101','A','test_a'),('102','B','secret_b'),('103','C','test_c')");
+    foreach(['101','102','103'] as $id){
+        rp_change($db,$id,['action'=>'save_profile','display_name'=>'','bio'=>'private bio','bio_visibility'=>'private','facts_visibility'=>$id==='101'?'members':'private','residence_name'=>'Москва','occupation'=>'Ремонт','education'=>'','family_status'=>'','age'=>'']);
+        rp_change($db,$id,['action'=>'add_interest','label'=>'История','visibility'=>$id==='101'?'members':'private']);
+        rp_change($db,$id,['action'=>'add_resource','url'=>'https://example.org','visibility'=>'private']);
+    }
+    $db->exec("INSERT INTO portal_reader_avatars VALUES ('101','avatar')");
+    rn_save($db,'101',['listed'=>'1','show_avatar'=>'1','show_contact'=>'1']);
+    rn_save($db,'102',['listed'=>'1']);
+    $a=rn_settings($db,'101')['public_id'];$b=rn_settings($db,'102')['public_id'];
+    rn_check(count(rn_list($db,[]))===2);
+    rn_check(count(rn_list($db,['city'=>'москва']))===1);
+    rn_check(count(rn_list($db,['interest'=>'история']))===1);
+    rn_check(count(rn_list($db,['q'=>'secret_b']))===0);
+    rn_check(count(rn_list($db,['q'=>'@test_a']))===1);
+    rn_check(count(rn_list($db,['q'=>'%']))===0);
+    $p=rn_person($db,$a);rn_check($p['bio']===null&&$p['city']==='Москва'&&count($p['interests'])===1&&!$p['resources']&&!empty($p['has_avatar']));
+    $p=rn_person($db,$b);rn_check($p['username']===null&&$p['city']===null&&!$p['interests']);
+    rn_check((int)rn_groups($db,true)[0]['total']===1&&(int)rn_groups($db,false)[0]['total']===1);
+    rn_check(rn_avatar($db,$a)==='avatar'&&rn_avatar($db,$b)===null);
+    rn_save($db,'101',[]);
+    rn_check(rn_settings($db,'101')['public_id']===$a&&rn_person($db,$a)===null&&rn_avatar($db,$a)===null);
+    rn_check(count(rn_list($db,[]))===1&&!rn_groups($db,true)&&!rn_groups($db,false));
+    echo "READER_NETWORK_DB_TEST_OK\n";
+}
+echo "READER_NETWORK_TEST_OK\n";
