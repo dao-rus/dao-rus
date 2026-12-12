@@ -51,3 +51,6 @@
 ## SEO
 
 `admin/seo.php` формирует метаданные и canonical из действующих полей, а `refresh-seo.php` (CLI) генерирует robots.txt и sitemap.xml из опубликованных материалов, рубрик, авторов и постоянной страницы вступления. Размещать генератор с admin/lib.php и admin/seo.php вне webroot; `PORTAL_PRIVATE_DIR=<private> php <seo-dir>/refresh-seo.php <webroot>`. Cron каждые 5 минут, файлы обновляются атомарно. Проверка: tests/seo-test.php. Технический origin https://dao.h1n.ru действует до успешной проверки сертификата и содержимого https://daorus.org, после чего установить приватный seo-origin.txt и немедленно регенерировать файлы. Подробности в AGENTS.md.
+
+## Вход через Telegram
+Основной домен https://daorus.org. Вход доступен любому пользователю Telegram, не создаёт членство или права редактора. OIDC Client ID бота и callback зафиксированы в admin/reader-auth.php; секрет задаётся только на сервере. См. AGENTS.md, раздел «Авторизация читателей». Миграция install-reader-auth.php добавляет шестую таблицу portal_readers; schema-current.sql включает её. Зависимости устанавливаются по auth-deps/composer.lock вне публичной директории. Личный кабинет читает статус групп из действующего приватного реестра без записи в него.

@@ -36,3 +36,5 @@ __pycache__/
 /seo-origin.txt
 /public/sitemap.xml
 /public/robots.txt
+
+/auth-deps/vendor/

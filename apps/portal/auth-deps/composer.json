@@ -1,0 +1,1 @@
+{"require":{"php":">=8.2","firebase/php-jwt":"^7.0 || ^6.11"},"config":{"allow-plugins":false,"sort-packages":true}}

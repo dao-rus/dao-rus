@@ -1,0 +1,6 @@
+.portal-head .reader-link{flex:none;color:var(--gold);font-size:14px;max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none}
+.portal-head .reader-link:hover,.portal-head .reader-link:focus-visible{text-decoration:underline}
+.reader-page{max-width:760px;padding-block:36px 64px}
+.reader-page button{font:inherit;padding:8px 18px;cursor:pointer}
+@media(max-width:900px){.portal-head .reader-link{font-size:13px;max-width:90px}}
+@media(max-width:600px){.portal-head .reader-link{font-size:11px;max-width:46px}}
