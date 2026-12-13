@@ -28,8 +28,17 @@ if(in_array('--db-temp',$argv??[],true)){
     $q=$db->prepare('INSERT INTO portal_reader_network VALUES (?,?,?)');
     foreach([['101',$a,1],['102',$b,1],['103',$c,1],['104',$d,0]] as $v)$q->execute($v);
     rt_check(!rt_graph($db)['verified']);
-    rt_reject(fn()=>rt_create($db,'101',$b));rt_reject(fn()=>rt_add_root($db,$d));
-    rt_check(rt_add_root($db,$a));rt_check(!rt_add_root($db,$a));
+    rt_reject(fn()=>rt_create($db,'101',$b));rt_reject(fn()=>rt_bootstrap_founder($db,'999'));
+    rt_check(rt_bootstrap_founder($db,'101'));rt_check(!rt_bootstrap_founder($db,'101'));
+    try{rt_bootstrap_founder($db,'104');throw new LogicException('Second root allowed');}catch(RuntimeException $e){rt_check($e->getMessage()==='Conflicting founder root');}
+    rt_check(rt_founder($db)==='101');
+    rt_check(rt_founder_confirm($db,'105')&&!rt_founder_confirm($db,'105'));
+    rt_check(rt_status(rt_graph($db),'105')==='verified'&&rt_graph($db)['points']['105']===1);
+    rt_check(str_contains(rt_self_ui($db,'101','csrf-test'),'Ещё не зарегистрирован в Ядре'));
+    $db->exec("INSERT INTO portal_readers VALUES ('105','E')");
+    rt_check(rt_status(rt_graph($db),'105')==='verified');
+    rt_check(rt_revoke($db,'101',rt_existing($db,'101','105')));
+    rt_check(rt_status(rt_graph($db),'105')==='unverified');
     rt_reject(fn()=>rt_create($db,'101',$a));rt_reject(fn()=>rt_create($db,'101',$d));
     rt_check(rt_create($db,'101',$b));rt_check(!rt_create($db,'101',$b));
     rt_check(rt_create($db,'102',$c));rt_check(rt_create($db,'103',$b));
@@ -45,7 +54,7 @@ if(in_array('--db-temp',$argv??[],true)){
     rt_check(count(rt_graph($db)['verified'])===1);
     rt_check(rt_revoke($db,'102',rt_existing($db,'102','103')));
     rt_check(rt_other_ui($db,'101',$b,'csrf-test')==='');
-    rt_check(rd_balance($db,'101')==='0.100000'&&rd_balance($db,'102')==='0.100000'&&rd_balance($db,'103')==='0.100000');
+    rt_check(rd_balance($db,'101')==='0.200000'&&rd_balance($db,'102')==='0.100000'&&rd_balance($db,'103')==='0.100000');
     rt_reject(fn()=>rk_set($db,'101',$a,1));
     rt_reject(fn()=>rk_set($db,'101',$d,1));
     rt_check(rk_set($db,'101',$c,1)&&!rk_set($db,'101',$c,1)&&rk_score($db,'103')===1);

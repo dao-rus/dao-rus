@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
-// Private profile records, independent of the historical trust graph.
+// Private registry notes; verification is derived exclusively from the trust graph.
+require_once __DIR__.'/reader-trust.php';
 function roster_verification_labels(): array {
     return ['verified'=>'Верифицирован','unverified'=>'Не верифицирован','unknown'=>'Нет данных'];
 }
@@ -9,21 +10,16 @@ function roster_verification($status): string {
 }
 function roster_profile_draft(array $input): array {
     $out=[];
-    foreach(['full_name'=>255,'city'=>100,'occupation'=>255,'about'=>2000,'verification_basis'=>500] as $key=>$max){
+    foreach(['full_name'=>255,'city'=>100,'occupation'=>255,'about'=>2000] as $key=>$max){
         $v=$input[$key]??'';
         if(!is_string($v)||!mb_check_encoding($v,'UTF-8')||mb_strlen($v)>$max)throw new InvalidArgumentException('Некорректное поле профиля или превышена допустимая длина.');
         $v=trim($v); $out[$key]=$v!==''?$v:null;
     }
-    $status=$input['verification_status']??null;
-    if(!is_string($status)||!isset(roster_verification_labels()[$status]))throw new InvalidArgumentException('Укажите статус верификации.');
-    if($status==='verified'&&$out['verification_basis']===null)throw new InvalidArgumentException('Укажите основание, по которому верификация подтверждена.');
-    $out['verification_status']=$status;
-    if($status==='unknown')$out['verification_basis']=null;
     return $out;
 }
 function roster_profile_read(PDO $db,string $id): array {
-    $q=$db->prepare('SELECT * FROM trh_member_profiles WHERE telegram_user_id=?');$q->execute([$id]);
-    return $q->fetch()?:['full_name'=>null,'city'=>null,'occupation'=>null,'about'=>null,'verification_status'=>'unknown','verification_basis'=>null,'verification_recorded_at'=>null,'updated_at'=>null];
+    $q=$db->prepare('SELECT full_name,city,occupation,about,updated_at FROM trh_member_profiles WHERE telegram_user_id=?');$q->execute([$id]);
+    return $q->fetch()?:['full_name'=>null,'city'=>null,'occupation'=>null,'about'=>null,'updated_at'=>null];
 }
 function roster_profile_save(PDO $db,string $id,array $input): void {
     $d=roster_profile_draft($input);
@@ -31,25 +27,25 @@ function roster_profile_save(PDO $db,string $id,array $input): void {
     try {
         $q=$db->prepare('INSERT INTO trh_member_profiles (telegram_user_id,updated_at) VALUES (?,?) ON DUPLICATE KEY UPDATE telegram_user_id=telegram_user_id');
         $q->execute([$id,time()]);
-        $q=$db->prepare('SELECT verification_status,verification_basis,verification_recorded_at FROM trh_member_profiles WHERE telegram_user_id=? FOR UPDATE');
-        $q->execute([$id]);$old=$q->fetch();
-        $at=$d['verification_status']==='unknown'?null:($old['verification_status']===$d['verification_status']&&$old['verification_basis']===$d['verification_basis']?$old['verification_recorded_at']:time());
-        $q=$db->prepare('UPDATE trh_member_profiles SET full_name=?,city=?,occupation=?,about=?,verification_status=?,verification_basis=?,verification_recorded_at=?,updated_at=? WHERE telegram_user_id=?');
-        $q->execute([$d['full_name'],$d['city'],$d['occupation'],$d['about'],$d['verification_status'],$d['verification_basis'],$at,time(),$id]);
+        $q=$db->prepare('UPDATE trh_member_profiles SET full_name=?,city=?,occupation=?,about=?,updated_at=? WHERE telegram_user_id=?');
+        $q->execute([$d['full_name'],$d['city'],$d['occupation'],$d['about'],time(),$id]);
         $db->commit();
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
 function roster_profile_page(PDO $db,string $hub,string $dao,string $id,string $back): void {
+    if(empty($_SESSION['admin'])){http_response_code(403);exit;}
+    $portal=\db();
     if(!preg_match('/^[1-9][0-9]{0,15}$/D',$id)){http_response_code(404);page_top('Участник не найден');bottom();exit;}
     $q=$db->prepare('SELECT r.hub_id,r.is_member,r.joined_at,r.left_at,r.observed_at,p.username FROM trh_roster_membership r LEFT JOIN trh_people p ON p.hub_id=r.hub_id AND p.telegram_user_id=r.telegram_user_id WHERE r.telegram_user_id=? AND r.hub_id IN (?,?) ORDER BY p.updated_at DESC');
     $q->execute([$id,$hub,$dao]);$rows=$q->fetchAll();
     $q=$db->prepare('SELECT username,private_contact_at FROM trh_people WHERE hub_id=? AND telegram_user_id=?');
     $q->execute([$hub,$id]);$contact=$q->fetch();
     $privateAt=$contact['private_contact_at']??null;
-    if(!$rows&&$privateAt===null){http_response_code(404);page_top('Участник не найден');bottom();exit;}
+    $q=$portal->prepare('SELECT username FROM portal_readers WHERE telegram_user_id=?');$q->execute([$id]);$reader=$q->fetch();
+    if(!$rows&&$privateAt===null&&!$reader){http_response_code(404);page_top('Участник не найден');bottom();exit;}
     $inGroup=false;
     foreach($rows as $r)if((int)$r['is_member']===1)$inGroup=true;
-    $username=$contact?$contact['username']:($rows[0]['username']??null);
+    $username=$reader['username']??$contact['username']??$rows[0]['username']??null;
     if(!is_string($username)||!preg_match('/^[A-Za-z0-9_]{1,64}$/D',$username))$username=null;
     $label=$username?'@'.$username:'ID '.$id.' (без @username)';
     $url=$username?'https://t.me/'.$username:'tg://user?id='.$id;
@@ -58,15 +54,38 @@ function roster_profile_page(PDO $db,string $hub,string $dao,string $id,string $
     if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'&&($_POST['action']??'')==='save-member-profile'){
         check_csrf();
         try{roster_profile_save($db,$id,$_POST);header('Location: '.$back.'&profile='.$id.'&saved=1');exit;}
-        catch(InvalidArgumentException $e){$error=$e->getMessage();foreach(['full_name','city','occupation','about','verification_status','verification_basis'] as $k)if(is_string($_POST[$k]??null))$profile[$k]=$_POST[$k];}
+        catch(InvalidArgumentException $e){$error=$e->getMessage();foreach(['full_name','city','occupation','about'] as $k)if(is_string($_POST[$k]??null))$profile[$k]=$_POST[$k];}
     }
+    if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'&&in_array($_POST['action']??null,['founder-confirm','founder-revoke'],true)){
+        check_csrf();
+        try{
+            $founder=rt_founder($portal);
+            if($_POST['action']==='founder-confirm'){
+                if(($_POST['confirm']??null)!=='1')throw new InvalidArgumentException('Подтвердите знакомство.');
+                rt_founder_confirm($portal,$id);
+            }else{
+                $edge=rt_existing($portal,$founder,$id);
+                if($edge!==null)rt_revoke($portal,$founder,$edge);
+            }
+            header('Location: '.$back.'&profile='.$id.'&saved=1',true,303);exit;
+        }catch(InvalidArgumentException $e){$error=$e->getMessage();}
+    }
+    $g=rt_graph($portal);$founder=rt_founder($portal);
     page_top('Профиль участника');
     echo '<p><a href="'.h($back).'">← К списку участников</a></p>';
     if($error!=='')echo '<p class="error">'.h($error).'</p>';
     elseif(isset($_GET['saved']))echo '<p role="status">Профиль сохранён.</p>';
     echo '<div class="panel"><h2>'.h($label).'</h2><p>Telegram: <a href="'.h($url).'" target="_blank" rel="noopener noreferrer">'.h($label).'</a></p><p>Telegram ID: '.h($id).'</p>';
-    echo '<p>Верификация: <strong>'.h(roster_verification_labels()[roster_verification($profile['verification_status'])]).'</strong></p>';
-    if($profile['verification_recorded_at']!==null)echo '<p>Отметка внесена: '.h(gmdate('d.m.Y H:i',$profile['verification_recorded_at'])).' UTC</p>';
+    echo '<p>Верификация: <strong>'.h(roster_verification_labels()[rt_status($g,$id)]).'</strong> · '.h(rt_confirmation_label($g['points'][$id]??0)).'</p>';
+    if($id===$founder)echo '<p>Основатель · исходная точка доверия.</p>';
+    else{
+        $edge=rt_existing($portal,$founder,$id);
+        echo '<form method="post"><input type="hidden" name="csrf" value="'.h(csrf()).'">';
+        if($edge!==null)echo '<p>Ваше подтверждение как основателя действует.</p><button name="action" value="founder-revoke">Отозвать моё подтверждение</button>';
+        else echo '<label><input type="checkbox" name="confirm" value="1" required> Знаю этого человека лично или давно общаюсь с ним онлайн и уверен в его личности.</label><button name="action" value="founder-confirm">Подтвердить личность от имени основателя</button>';
+        echo '</form>';
+    }
+    if(!$reader)echo '<p>Ещё не входил в Ядро. Подтверждение сохранится за Telegram ID и будет действовать при первом входе.</p>';
     foreach(['full_name'=>'ФИО','city'=>'Город','occupation'=>'Занятие','about'=>'О себе'] as $key=>$title)if(!empty($profile[$key]))echo '<p><strong>'.h($title).':</strong> '.nl2br(h($profile[$key])).'</p>';
     if($privateAt!==null)echo '<p>Личный контакт с Приёмной: '.h(gmdate('d.m.Y H:i',$privateAt)).' UTC'.(!$inGroup?' · Группа 0':'').'</p>';
     if(!$rows)echo '<p>Нет сведений о членстве в чатах.</p>';
@@ -78,8 +97,6 @@ function roster_profile_page(PDO $db,string $hub,string $dao,string $id,string $
     echo '<form method="post" class="panel"><input type="hidden" name="csrf" value="'.h(csrf()).'"><h2>Сведения об участнике</h2><p>Заполняйте только известные сведения. Имена из телефонной книги не используются как ФИО.</p>';
     foreach(['full_name'=>['ФИО',255],'city'=>['Город',100],'occupation'=>['Занятие',255]] as $k=>[$title,$max])echo '<label>'.h($title).'<input name="'.h($k).'" maxlength="'.$max.'" value="'.h($profile[$k]??'').'"></label>';
     echo '<label>О себе<textarea name="about" rows="4" maxlength="2000">'.h($profile['about']??'').'</textarea></label>';
-    echo '<label>Учётная отметка верификации<select name="verification_status">';
-    foreach(roster_verification_labels() as $key=>$title)echo '<option value="'.h($key).'"'.($profile['verification_status']===$key?' selected':'').'>'.h($title).'</option>';
-    echo '</select></label><label>Основание отметки<textarea name="verification_basis" rows="3" maxlength="500">'.h($profile['verification_basis']??'').'</textarea></label><p>Это запись Хранителя об известном статусе. Прежняя сеть взаимных подтверждений не восстановлена; отметка не меняет права участника, репутацию и вес голоса.</p><button name="action" value="save-member-profile">Сохранить</button></form>';
+    echo '<button name="action" value="save-member-profile">Сохранить</button></form>';
     bottom();exit;
 }

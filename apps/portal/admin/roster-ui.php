@@ -5,9 +5,9 @@ require_once __DIR__.'/roster-profile.php';
 function roster_admin(): void
 {
     $filter=$_GET['group']??'all';
-    if (!in_array($filter,['all','dao','hub','both','hub-only','zero'],true)) $filter='all';
-    $labels=['all'=>'Все','dao'=>'ДАО Русь','hub'=>'Тени Руси','both'=>'Обе группы','hub-only'=>'Только хаб','zero'=>'Группа 0'];
-    $dateCols=match($filter){'zero'=>[],'dao'=>['dao'],'hub','hub-only'=>['hub'],default=>['dao','hub']};
+    if (!in_array($filter,['all','dao','hub','both','hub-only','zero','portal-only'],true)) $filter='all';
+    $labels=['all'=>'Все','dao'=>'ДАО Русь','hub'=>'Тени Руси','both'=>'Обе группы','hub-only'=>'Только хаб','zero'=>'Группа 0','portal-only'=>'Только Ядро'];
+    $dateCols=match($filter){'zero','portal-only'=>[],'dao'=>['dao'],'hub','hub-only'=>['hub'],default=>['dao','hub']};
     $sort=$_GET['sort']??'name';
     if (!in_array($sort,array_merge(['name','verification'],$dateCols),true)) $sort='name';
     $dir=($_GET['dir']??'')==='desc'?'desc':'asc';
@@ -21,6 +21,7 @@ function roster_admin(): void
         require_once $root.'/src/Bootstrap.php';
         require_once $root.'/src/Roster.php';
         $c=\TeniRusi\configuration(); $db=\TeniRusi\database($c);
+        $portal=\db();$graph=rt_graph($portal);
         $hub=$c['hub_id']; $dao=null;
         foreach ($c['extra_groups']??[] as $g) if (($g['key']??null)==='dao') $dao=$g['hub_id'];
         if (!$dao || $dao===$hub) throw new RuntimeException('DAO group missing');
@@ -35,26 +36,39 @@ function roster_admin(): void
     foreach ($labels as $key=>$label) echo '<a href="?section=roster&amp;group='.h($key).'&amp;sort='.h($sort).'&amp;dir='.$dir.'">'.h($label).'</a> &nbsp; ';
     echo '</p>';
 
-        $q=$db->prepare('SELECT r.hub_id,r.telegram_user_id,r.observed_at,r.joined_at,p.username,p.updated_at,m.verification_status FROM trh_roster_membership r LEFT JOIN trh_people p ON p.hub_id=r.hub_id AND p.telegram_user_id=r.telegram_user_id LEFT JOIN trh_member_profiles m ON m.telegram_user_id=r.telegram_user_id WHERE r.is_member=1 AND r.hub_id IN (?,?) ORDER BY p.updated_at DESC');
+        $q=$db->prepare('SELECT r.hub_id,r.telegram_user_id,r.observed_at,r.joined_at,p.username,p.updated_at FROM trh_roster_membership r LEFT JOIN trh_people p ON p.hub_id=r.hub_id AND p.telegram_user_id=r.telegram_user_id WHERE r.is_member=1 AND r.hub_id IN (?,?) ORDER BY p.updated_at DESC');
         $q->execute([$hub,$dao]); $people=[];
         foreach ($q as $r) {
             $id=$r['telegram_user_id'];
-            if (!isset($people[$id])) $people[$id]=['username'=>is_string($r['username'])&&preg_match('/^[A-Za-z0-9_]{1,64}$/D',$r['username'])?$r['username']:null,'hub'=>false,'dao'=>false,'at'=>0,'verification'=>roster_verification($r['verification_status']),'hub_join'=>null,'dao_join'=>null];
+            if (!isset($people[$id])) $people[$id]=['username'=>is_string($r['username'])&&preg_match('/^[A-Za-z0-9_]{1,64}$/D',$r['username'])?$r['username']:null,'hub'=>false,'dao'=>false,'at'=>0,'verification'=>rt_status($graph,(string)$id),'hub_join'=>null,'dao_join'=>null,'portal'=>false,'zero'=>false];
             $group=$r['hub_id']===$hub?'hub':'dao';
             $people[$id][$group]=true;
             $people[$id][$group.'_join']=$r['joined_at']!==null?(int)$r['joined_at']:null;
             $people[$id]['at']=max($people[$id]['at'],(int)$r['observed_at']);
         }
-        $q=$db->prepare('SELECT p.telegram_user_id,p.username,p.private_contact_at,p.updated_at,m.verification_status FROM trh_people p LEFT JOIN trh_member_profiles m ON m.telegram_user_id=p.telegram_user_id WHERE p.hub_id=? AND p.private_contact_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM trh_roster_membership r WHERE r.telegram_user_id=p.telegram_user_id AND r.hub_id IN (?,?) AND r.is_member=1)');
+        $q=$db->prepare('SELECT p.telegram_user_id,p.username,p.private_contact_at,p.updated_at FROM trh_people p WHERE p.hub_id=? AND p.private_contact_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM trh_roster_membership r WHERE r.telegram_user_id=p.telegram_user_id AND r.hub_id IN (?,?) AND r.is_member=1)');
         $q->execute([$hub,$hub,$dao]);
         foreach($q as $r){
             $id=$r['telegram_user_id'];
             if(isset($people[$id]))continue;
-            $people[$id]=['username'=>is_string($r['username'])&&preg_match('/^[A-Za-z0-9_]{1,64}$/D',$r['username'])?$r['username']:null,'hub'=>false,'dao'=>false,'at'=>(int)$r['updated_at'],'verification'=>roster_verification($r['verification_status']),'hub_join'=>null,'dao_join'=>null];
+            $people[$id]=['username'=>is_string($r['username'])&&preg_match('/^[A-Za-z0-9_]{1,64}$/D',$r['username'])?$r['username']:null,'hub'=>false,'dao'=>false,'at'=>(int)$r['updated_at'],'verification'=>rt_status($graph,(string)$id),'hub_join'=>null,'dao_join'=>null,'portal'=>false,'zero'=>false];
         }
-        $hc=$dc=$both=$zero=0;
-        foreach ($people as $p) { $hc+=(int)$p['hub'];$dc+=(int)$p['dao'];$both+=(int)($p['hub']&&$p['dao']);$zero+=(int)(!$p['hub']&&!$p['dao']); }
-        echo '<p>Известные люди в сети: '.count($people).' · ДАО: '.$dc.' · Хаб: '.$hc .' · Обе группы: '.$both.' · Группа 0: '.$zero.'. Реестр отражает известное боту членство.</p>';
+        foreach($people as &$p)if(!$p['hub']&&!$p['dao'])$p['zero']=true;
+        unset($p);
+        foreach($portal->query('SELECT telegram_user_id,username,UNIX_TIMESTAMP(last_login_at) AS at FROM portal_readers') as $r){
+            $id=$r['telegram_user_id'];$username=is_string($r['username'])&&preg_match('/^[A-Za-z0-9_]{1,64}$/D',$r['username'])?$r['username']:null;
+            if(!isset($people[$id]))$people[$id]=['username'=>$username,'hub'=>false,'dao'=>false,'at'=>(int)$r['at'],'verification'=>rt_status($graph,(string)$id),'hub_join'=>null,'dao_join'=>null,'portal'=>true,'zero'=>false];
+            else{$people[$id]['portal']=true;$people[$id]['at']=max($people[$id]['at'],(int)$r['at']);if($username!==null)$people[$id]['username']=$username;}
+        }
+        // A confirmed person who subsequently leaves both groups remains in the single registry.
+        $q=$db->prepare('SELECT p.username,r.observed_at FROM trh_roster_membership r LEFT JOIN trh_people p ON p.hub_id=r.hub_id AND p.telegram_user_id=r.telegram_user_id WHERE r.telegram_user_id=? AND r.hub_id IN (?,?) ORDER BY r.observed_at DESC LIMIT 1');
+        foreach($graph['verified'] as $id=>$v)if(!isset($people[$id])){
+            $q->execute([(string)$id,$hub,$dao]);$r=$q->fetch();
+            if($r)$people[$id]=['username'=>is_string($r['username'])&&preg_match('/^[A-Za-z0-9_]{1,64}$/D',$r['username'])?$r['username']:null,'hub'=>false,'dao'=>false,'at'=>(int)$r['observed_at'],'verification'=>'verified','hub_join'=>null,'dao_join'=>null,'portal'=>false,'zero'=>false];
+        }
+        $hc=$dc=$both=$zero=$portalOnly=0;
+        foreach ($people as $p) { $hc+=(int)$p['hub'];$dc+=(int)$p['dao'];$both+=(int)($p['hub']&&$p['dao']);$zero+=(int)$p['zero'];$portalOnly+=(int)($p['portal']&&!$p['zero']&&!$p['hub']&&!$p['dao']); }
+        echo '<p>Известные люди в сети: '.count($people).' · ДАО: '.$dc.' · Хаб: '.$hc .' · Обе группы: '.$both.' · Группа 0: '.$zero.' · Только Ядро: '.$portalOnly.'. Верификация рассчитывается из единого графа доверия.</p>';
         uksort($people,static function($a,$b) use ($people,$sort,$dir): int {
             if($sort==='verification'){
                 $rank=['unverified'=>0,'verified'=>1,'unknown'=>2];
@@ -76,7 +90,7 @@ function roster_admin(): void
         foreach($dateCols as $col) echo '<th>'.$sortLink($col,$col==='dao'?'Вступление в ДАО':'Вступление в хаб').'</th>';
         echo '<th>Последние сведения (UTC)</th></tr></thead><tbody>';
         foreach ($people as $id=>$p) {
-            if (($filter==='dao'&&!$p['dao'])||($filter==='hub'&&!$p['hub'])||($filter==='both'&&!($p['hub']&&$p['dao']))||($filter==='hub-only'&&(!$p['hub']||$p['dao']))||($filter==='zero'&&($p['hub']||$p['dao']))) continue;
+            if (($filter==='dao'&&!$p['dao'])||($filter==='hub'&&!$p['hub'])||($filter==='both'&&!($p['hub']&&$p['dao']))||($filter==='hub-only'&&(!$p['hub']||$p['dao']))||($filter==='zero'&&!$p['zero'])||($filter==='portal-only'&&(!$p['portal']||$p['zero']||$p['hub']||$p['dao']))) continue;
             $url=$back.'&profile='.$id;
             $label=$p['username']?'@'.$p['username']:'ID '.$id.' (без @username)';
             echo '<tr><td><a href="'.h($url).'">'.h($label).'</a></td><td>'.($p['dao']?'Да':'—').'</td><td>'.($p['hub']?'Да':'—').'</td><td>'.h(roster_verification_labels()[$p['verification']]).'</td>';
