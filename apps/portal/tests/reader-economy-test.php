@@ -29,7 +29,12 @@ if(in_array('--db-temp',$argv??[],true)){
     rd_check(count(rd_history($db,'102'))===1&&rd_history($db,'102')[0]['origin']==='recovered');
     $db->beginTransaction();rd_credit($db,'101','have_first_created');ra_event($db,'101','signal_create');$db->rollBack();
     rd_check(rd_balance($db,'101')==='0.100000'&&$db->query('SELECT COUNT(*) FROM portal_reader_activity')->fetchColumn()==0);
-    ra_event($db,'101','login');rd_check(str_contains(ra_self_ui($db,'101'),'Вход в Ядро')&&!str_contains(ra_self_ui($db,'102'),'Вход в Ядро'));
+    rd_reject(fn()=>ra_event($db,'101','login'));
+    $db->exec("INSERT INTO portal_reader_activity(owner_id,kind,created_at) VALUES ('101','login',UTC_TIMESTAMP())");
+    ra_event($db,'101','signal_create');
+    $html=ra_self_ui($db,'101');
+    rd_check(str_contains($html,'За 7 дней: 1')&&str_contains($html,'За 30 дней: 1')&&str_contains($html,'Создание записи')&&!str_contains($html,'Вход в Ядро')&&!str_contains($html,'Входов за'));
+    rd_check(!str_contains(ra_self_ui($db,'102'),'Создание записи')&&rd_balance($db,'101')==='0.100000');
     echo "READER_ECONOMY_DB_TEST_OK\n";
 }
 echo "READER_ECONOMY_TEST_OK\n";

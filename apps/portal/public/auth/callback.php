@@ -19,8 +19,6 @@ try {
     // Keep the flow session locked until code exchange is complete to prevent replay.
     $p=reader_exchange($code,$flow['verifier']);
     $db=db();reader_register($db,$p);
-    require_once __DIR__.'/../admin/reader-economy.php';
-    try{ra_event($db,$p['id'],'login');}catch(Throwable $e){error_log('Reader activity: '.get_class($e));}
     $avatarResult=reader_avatar_sync($db,$p);
     $avatarSource=$avatarResult==='download_failed'?reader_avatar_url($p['picture']??null):null;
     require_once __DIR__.'/../admin/reader-profile.php';

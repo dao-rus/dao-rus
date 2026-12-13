@@ -61,16 +61,16 @@ function rd_self_ui(PDO $db,string $id): string {
     return '<section class="rp-section"><h2>DARUS</h2><p>Баланс: <strong>'.h(rd_format(rd_balance($db,$id))).' DARUS</strong></p><p><a href="/auth/tokens.php">История начислений →</a></p></section>';
 }
 function ra_labels(): array {
-    return ['login'=>'Вход в Ядро','save_profile'=>'Изменение профиля','add_interest'=>'Добавление интереса','edit_interest'=>'Изменение интереса','delete_interest'=>'Удаление интереса','add_resource'=>'Добавление ресурса','edit_resource'=>'Изменение ресурса','delete_resource'=>'Удаление ресурса','signal_create'=>'Создание записи','signal_edit'=>'Изменение записи','signal_archive'=>'Архивирование записи','signal_restore'=>'Восстановление записи','verification_create'=>'Подтверждение личности','verification_revoke'=>'Отзыв подтверждения','verification_root'=>'Включение в ядро доверия','karma_set'=>'Оценка взаимодействия','karma_revoke'=>'Отзыв оценки','network_settings'=>'Изменение видимости профиля','code_comment_create'=>'Комментарий к Кодексу','code_comment_edit'=>'Изменение комментария к Кодексу','code_comment_delete'=>'Удаление комментария к Кодексу','code_comment_helpful'=>'Отметка полезности комментария'];
+    return ['save_profile'=>'Изменение профиля','add_interest'=>'Добавление интереса','edit_interest'=>'Изменение интереса','delete_interest'=>'Удаление интереса','add_resource'=>'Добавление ресурса','edit_resource'=>'Изменение ресурса','delete_resource'=>'Удаление ресурса','signal_create'=>'Создание записи','signal_edit'=>'Изменение записи','signal_archive'=>'Архивирование записи','signal_restore'=>'Восстановление записи','verification_create'=>'Подтверждение личности','verification_revoke'=>'Отзыв подтверждения','verification_root'=>'Включение в ядро доверия','karma_set'=>'Оценка взаимодействия','karma_revoke'=>'Отзыв оценки','network_settings'=>'Изменение видимости профиля','code_comment_create'=>'Комментарий к Кодексу','code_comment_edit'=>'Изменение комментария к Кодексу','code_comment_delete'=>'Удаление комментария к Кодексу','code_comment_helpful'=>'Отметка полезности комментария'];
 }
 function ra_event(PDO $db,string $owner,string $kind): void {
     if(!isset(ra_labels()[$kind]))throw new LogicException('Unknown activity kind');
     $q=$db->prepare('INSERT INTO portal_reader_activity(owner_id,kind,created_at) VALUES (?,?,UTC_TIMESTAMP())');$q->execute([$owner,$kind]);
 }
 function ra_self_ui(PDO $db,string $id): string {
-    $q=$db->prepare("SELECT COALESCE(SUM(created_at>=UTC_TIMESTAMP()-INTERVAL 7 DAY),0) AS n7,COUNT(*) AS n30,COALESCE(SUM(kind='login'),0) AS logins FROM portal_reader_activity WHERE owner_id=? AND created_at>=UTC_TIMESTAMP()-INTERVAL 30 DAY");$q->execute([$id]);$s=$q->fetch();
-    $out='<section class="rp-section"><h2>История активности</h2><p>За 7 дней: '.h($s['n7']).' · За 30 дней: '.h($s['n30']).' · Входов за 30 дней: '.h($s['logins']).'</p>';
-    $q=$db->prepare('SELECT kind,created_at FROM portal_reader_activity WHERE owner_id=? ORDER BY created_at DESC,id DESC LIMIT 12');$q->execute([$id]);$rows=$q->fetchAll();
+    $q=$db->prepare("SELECT COALESCE(SUM(created_at>=UTC_TIMESTAMP()-INTERVAL 7 DAY),0) AS n7,COUNT(*) AS n30 FROM portal_reader_activity WHERE owner_id=? AND kind<>'login' AND created_at>=UTC_TIMESTAMP()-INTERVAL 30 DAY");$q->execute([$id]);$s=$q->fetch();
+    $out='<section class="rp-section"><h2>История активности</h2><p>За 7 дней: '.h($s['n7']).' · За 30 дней: '.h($s['n30']).'</p>';
+    $q=$db->prepare('SELECT kind,created_at FROM portal_reader_activity WHERE owner_id=? AND kind<>\'login\' ORDER BY created_at DESC,id DESC LIMIT 12');$q->execute([$id]);$rows=$q->fetchAll();
     if(!$rows)$out.='<p class="rp-muted">Новых событий пока нет.</p>';
     else{ $out.='<ul>';foreach($rows as $r)$out.='<li>'.h(ra_labels()[$r['kind']]??'Действие').' · '.h($r['created_at']).' UTC</li>';$out.='</ul>'; }
     return $out.'<p class="rp-muted">Учитываются события с момента восстановления журнала. История видна только вам.</p></section>';
