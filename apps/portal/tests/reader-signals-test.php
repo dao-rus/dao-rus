@@ -18,6 +18,7 @@ rs_check(str_contains(rs_card(rs_draft($base)),'&lt;script&gt;test&lt;/script&gt
 rs_check(substr_count(rs_matrix([]),'class="rs-tile"')===10);
 if(in_array('--db-temp',$argv??[],true)){
     $db=db();
+    require __DIR__.'/reader-economy-fixture.php';economy_temp_fixture($db);
     $db->exec('CREATE TEMPORARY TABLE portal_readers (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,display_name VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,username VARCHAR(64)) ENGINE=InnoDB');
     foreach(['reader-profile-schema.sql','reader-network-schema.sql','reader-signals-schema.sql'] as $schema){
         foreach(explode(';',file_get_contents(__DIR__.'/../'.$schema)) as $sql){
@@ -55,6 +56,7 @@ if(in_array('--db-temp',$argv??[],true)){
     rs_check(rs_person($db,$public)[0]['label']==='Changed');
     rn_save($db,'101',[]);
     rs_check(!rs_person($db,$public)&&count(rs_network($db,null))===2);
+    rs_check(rd_balance($db,'101')==='0.200000'&&rd_balance($db,'102')==='0.400000');
     echo "READER_SIGNALS_DB_TEST_OK\n";
 }
 echo "READER_SIGNALS_TEST_OK\n";

@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/reader-economy.php';
 // Verification is derived from live attestations reachable from explicit roots.
 // It never grants membership, editorial access, or voting rights.
 function rt_derive(array $roots,array $edges): array {
@@ -47,14 +48,17 @@ function rt_create(PDO $db,string $viewer,string $public): bool {
         if(!isset($g['verified'][$viewer]))throw new InvalidArgumentException('Сначала необходимо подтвердить вашу личность.');
         if(rt_existing($db,$viewer,$subject)!==null)return false;
         $q=$db->prepare('INSERT INTO portal_trust_edges(id,verifier_id,subject_id,created_at) VALUES (?,?,?,UTC_TIMESTAMP())');
-        $q->execute([bin2hex(random_bytes(16)),$viewer,$subject]);return true;
+        $edge=bin2hex(random_bytes(16));$q->execute([$edge,$viewer,$subject]);
+        rd_credit($db,$viewer,'verification_created',$subject,'live',$edge);
+        ra_event($db,$viewer,'verification_create');return true;
     });
 }
 function rt_revoke(PDO $db,string $viewer,string $edge): bool {
     if(!preg_match('/^[a-f0-9]{32}$/D',$edge))throw new InvalidArgumentException('Подтверждение не найдено.');
     return rt_transaction($db,function()use($db,$viewer,$edge){
         $q=$db->prepare('UPDATE portal_trust_edges SET revoked_at=UTC_TIMESTAMP() WHERE id=? AND verifier_id=? AND revoked_at IS NULL');
-        $q->execute([$edge,$viewer]);return $q->rowCount()===1;
+        $q->execute([$edge,$viewer]);if($q->rowCount()!==1)return false;
+        ra_event($db,$viewer,'verification_revoke');return true;
     });
 }
 function rt_add_root(PDO $db,string $public): bool {
@@ -62,7 +66,8 @@ function rt_add_root(PDO $db,string $public): bool {
         $id=rt_target($db,$public,true);
         if($id===null)throw new InvalidArgumentException('Выберите открытый профиль.');
         $q=$db->prepare('INSERT INTO portal_trust_roots(telegram_user_id,created_at) VALUES (?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE telegram_user_id=telegram_user_id');
-        $q->execute([$id]);return $q->rowCount()===1;
+        $q->execute([$id]);if($q->rowCount()!==1)return false;
+        ra_event($db,$id,'verification_root');return true;
     });
 }
 function rt_confirmation_label(int $n): string {

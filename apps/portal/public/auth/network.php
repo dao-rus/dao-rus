@@ -6,6 +6,7 @@ require __DIR__.'/../admin/reader-profile.php';
 require __DIR__.'/../admin/reader-network.php';
 require __DIR__.'/../admin/reader-signals.php';
 require __DIR__.'/../admin/reader-trust.php';
+require_once __DIR__.'/../admin/reader-karma.php';
 ini_set('display_errors','0');
 reader_headers();
 if(!reader_canonical()){reader_redirect('/auth/network.php');}
@@ -38,6 +39,7 @@ try{
             $html.='</ul></section>';
         }
         $html.=rt_other_ui($db,$a['id'],$p['public_id'],$csrf);
+        $html.=rk_other_ui($db,$a['id'],$p['public_id'],$csrf);
         $signals=rs_person($db,$p['public_id']);
         if($signals){$html.='<section class="rp-section"><h2>Записи</h2>';foreach($signals as $s)$html.=rs_card($s);$html.='</section>';}
         reader_page('Профиль участника',$html,200,'network');

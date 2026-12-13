@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__.'/../admin/reader-trust.php';
+require_once __DIR__.'/../admin/reader-karma.php';
 function rt_check(bool $ok):void{if(!$ok)throw new RuntimeException('Trust test failed');}
 function rt_reject(callable $fn):void{try{$fn();}catch(InvalidArgumentException){return;}throw new RuntimeException('Expected validation failure');}
 function rt_edge(string $a,string $b,?string $revoked=null):array{return ['verifier_id'=>$a,'subject_id'=>$b,'revoked_at'=>$revoked];}
@@ -12,6 +13,7 @@ rt_check(rt_confirmation_label(21)==='21 подтверждение'&&rt_confirm
 if(in_array('--db-temp',$argv??[],true)){
     require __DIR__.'/../admin/lib.php';
     $db=db();
+    require __DIR__.'/reader-economy-fixture.php';economy_temp_fixture($db);
     $db->exec('CREATE TEMPORARY TABLE portal_readers (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,display_name VARCHAR(255)) ENGINE=InnoDB');
     $db->exec('CREATE TEMPORARY TABLE portal_reader_network (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY, public_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin UNIQUE, listed TINYINT NOT NULL) ENGINE=InnoDB');
     $db->exec('CREATE TEMPORARY TABLE portal_reader_profiles (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,display_name VARCHAR(255)) ENGINE=InnoDB');
@@ -43,6 +45,15 @@ if(in_array('--db-temp',$argv??[],true)){
     rt_check(count(rt_graph($db)['verified'])===1);
     rt_check(rt_revoke($db,'102',rt_existing($db,'102','103')));
     rt_check(rt_other_ui($db,'101',$b,'csrf-test')==='');
+    rt_check(rd_balance($db,'101')==='0.100000'&&rd_balance($db,'102')==='0.100000'&&rd_balance($db,'103')==='0.100000');
+    rt_reject(fn()=>rk_set($db,'101',$a,1));
+    rt_reject(fn()=>rk_set($db,'101',$d,1));
+    rt_check(rk_set($db,'101',$c,1)&&!rk_set($db,'101',$c,1)&&rk_score($db,'103')===1);
+    rt_check(rk_set($db,'102',$c,-1)&&rk_score($db,'103')===0);
+    rt_check(rk_set($db,'104',$c,-1)&&rk_score($db,'103')===0);
+    $rating=rk_existing($db,'102','103')['id'];rt_check(!rk_revoke($db,'101',$rating)&&rk_revoke($db,'102',$rating));
+    rt_check(rk_score($db,'103')===0);
+    $rating=rk_existing($db,'104','103')['id'];rt_check(rk_revoke($db,'104',$rating)&&rk_score($db,'103')===1);
     echo "READER_TRUST_DB_TEST_OK\n";
 }
 echo "READER_TRUST_TEST_OK\n";

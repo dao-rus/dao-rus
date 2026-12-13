@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/reader-economy.php';
 // Own, named network, and blind network records have different read scopes.
 function rs_types(): array {
     return [
@@ -65,12 +66,14 @@ function rs_change(PDO $db,string $owner,array $post): void {
                 if((int)$q->fetchColumn()>=500)throw new InvalidArgumentException('Достигнут лимит в 500 записей.');
                 $q=$db->prepare("INSERT INTO portal_reader_signals(id,telegram_user_id,kind,label,description,visibility,status,created_at,updated_at) VALUES (?,?,?,?,?,?,'active',UTC_TIMESTAMP(),UTC_TIMESTAMP())");
                 $q->execute([bin2hex(random_bytes(16)),$owner,$d['kind'],$d['label'],$d['description'],$d['visibility']]);
+                if(in_array($d['kind'],['need','have'],true))rd_credit($db,$owner,$d['kind'].'_first_created');
             }
         }else{
             if(!$old)throw new InvalidArgumentException('Запись не найдена.');
             $q=$db->prepare('UPDATE portal_reader_signals SET status=?,updated_at=UTC_TIMESTAMP() WHERE id=? AND telegram_user_id=?');
             $q->execute([$action==='archive'?'archived':'active',$id,$owner]);
         }
+        ra_event($db,$owner,$action==='save'?($old?'signal_edit':'signal_create'):'signal_'.$action);
         $db->commit();
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }

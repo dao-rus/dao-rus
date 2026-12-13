@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/reader-economy.php';
 // Self-authored profile. Never updates administrative roster or membership.
 function rp_text(mixed $v,int $max,bool $multi=false): string {
     if(!is_string($v)||!mb_check_encoding($v,'UTF-8'))throw new InvalidArgumentException('Некорректный текст.');
@@ -70,6 +71,7 @@ function rp_change(PDO $db,string $owner,array $post): void {
             $d=rp_draft($post);$key=$d['residence_name']===null?null:rp_key($d['residence_name']);
             $q=$db->prepare('INSERT INTO portal_reader_profiles(telegram_user_id,display_name,bio,bio_visibility,residence_name,residence_key,occupation,education,family_status,age,facts_visibility,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE display_name=VALUES(display_name),bio=VALUES(bio),bio_visibility=VALUES(bio_visibility),residence_name=VALUES(residence_name),residence_key=VALUES(residence_key),occupation=VALUES(occupation),education=VALUES(education),family_status=VALUES(family_status),age=VALUES(age),facts_visibility=VALUES(facts_visibility),updated_at=UTC_TIMESTAMP()');
             $q->execute([$owner,$d['display_name'],$d['bio'],$d['bio_visibility'],$d['residence_name'],$key,$d['occupation'],$d['education'],$d['family_status'],$d['age'],$d['facts_visibility']]);
+            if($d['residence_name']!==null)rd_credit($db,$owner,'residence_first_filled');
         }elseif(in_array($action,['add_interest','edit_interest','delete_interest','add_resource','edit_resource','delete_resource'],true)){
             $interest=str_ends_with($action,'_interest');$table=$interest?'portal_reader_interests':'portal_reader_resources';
             $editing=str_starts_with($action,'edit_');$deleting=str_starts_with($action,'delete_');
@@ -92,9 +94,11 @@ function rp_change(PDO $db,string $owner,array $post): void {
                     $q=$db->prepare("SELECT COUNT(*) FROM $table WHERE telegram_user_id=?");$q->execute([$owner]);
                     if((int)$q->fetchColumn()>=100)throw new InvalidArgumentException('Достигнут лимит в 100 записей.');
                     $q=$db->prepare("INSERT INTO $table(telegram_user_id,$field,$keyField,visibility,created_at) VALUES (?,?,?,?,UTC_TIMESTAMP())");$q->execute([$owner,$value,$key,$vis]);
+                    if($interest)rd_credit($db,$owner,'interest_first_added');
                 }
             }
         }else throw new InvalidArgumentException('Неизвестное действие.');
+        ra_event($db,$owner,$action);
         $db->commit();
     }catch(Throwable $e){
         if($db->inTransaction())$db->rollBack();

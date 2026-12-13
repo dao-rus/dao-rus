@@ -41,7 +41,7 @@ function reader_current(): ?array {
     return $a;
 }
 function reader_return(mixed $v): string {
-    if(in_array($v,['/auth/profile.php','/auth/exchange.php'],true))return $v;
+    if(in_array($v,['/auth/profile.php','/auth/exchange.php','/auth/tokens.php'],true))return $v;
     if(!is_string($v)||strlen($v)>512||!preg_match('~^/(?:\?[^#]*)?$~D',$v))return '/';
     $query=parse_url($v,PHP_URL_QUERY);
     if(!is_string($query))return '/';

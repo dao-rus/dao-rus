@@ -11,6 +11,7 @@ rn_check(rn_public_id(str_repeat('a',32))&&!rn_public_id('123456'));
 rn_check(rn_filters(['city'=>'  Нижний   Новгород '])===['city'=>'Нижний Новгород']);
 if(in_array('--db-temp',$argv??[],true)){
     $db=db();
+    require __DIR__.'/reader-economy-fixture.php';economy_temp_fixture($db);
     $db->exec('CREATE TEMPORARY TABLE portal_readers (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,display_name VARCHAR(255),username VARCHAR(64)) ENGINE=InnoDB');
     $db->exec('CREATE TEMPORARY TABLE portal_reader_avatars (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,avatar_webp MEDIUMBLOB) ENGINE=InnoDB');
     foreach(['reader-profile-schema.sql','reader-network-schema.sql'] as $schema){

@@ -7,6 +7,7 @@ require_once __DIR__.'/../admin/reader-profile-ui.php';
 require_once __DIR__.'/../admin/reader-network.php';
 require_once __DIR__.'/../admin/reader-signals.php';
 require_once __DIR__.'/../admin/reader-trust.php';
+require_once __DIR__.'/../admin/reader-karma.php';
 ini_set('display_errors','0');
 reader_headers();
 $method=$_SERVER['REQUEST_METHOD']??'GET';
@@ -19,7 +20,10 @@ try {
     if($method==='POST'){
         if(!rp_csrf($_POST['csrf']??null,$csrf)){http_response_code(403);exit;}
         try{
-            if(($_POST['action']??null)==='network_settings')rn_save($db,$a['id'],$_POST);
+            if(($_POST['action']??null)==='network_settings'){
+                $db->beginTransaction();try{rn_save($db,$a['id'],$_POST);ra_event($db,$a['id'],'network_settings');$db->commit();}
+                catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+            }
             else rp_change($db,$a['id'],$_POST);
             $_SESSION['reader']['name']=rp_name($db,$a['id'],$a['name']);
             session_write_close();reader_redirect('/auth/profile.php?saved=1');
@@ -41,10 +45,14 @@ try {
     if($error!=='')$html.='<p class="rp-error" role="alert">'.h($error).'</p>';
     elseif(($_GET['saved']??null)==='1')$html.='<p class="rp-notice" role="status">Изменения сохранены.</p>';
     $html.=rt_self_ui($db,$a['id'],$csrf);
+    $html.=rk_self_ui($db,$a['id'],$csrf);
+    $html.=rc_self_ui($a['id']);
+    $html.=rd_self_ui($db,$a['id']);
     $html.=rn_settings_form($n,$csrf);
     if(!empty($p['residence_name']))$html.='<p><strong>Моя сота:</strong> <a href="'.h(rn_link(['city'=>$p['residence_name']])).'">'.h($p['residence_name']).'</a></p>';
     $html.=rp_form($p,$csrf,$draft);
     $html.=rs_matrix(rs_own($db,$a['id']));
+    $html.=ra_self_ui($db,$a['id']);
     $html.='<form method="post" action="/auth/logout.php"><input type="hidden" name="csrf" value="'.h($csrf).'"><button type="submit" class="rp-secondary">Выйти</button></form>';
     reader_page('Личный кабинет',$html,$statusCode,'profile');
 }catch(Throwable $e){error_log('Reader profile: '.get_class($e));reader_page('Личный кабинет недоступен','<p>Попробуйте позже.</p>',503);}

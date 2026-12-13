@@ -18,6 +18,7 @@ $markup=rp_form($p,'test');
 rp_check(str_contains($markup,'&lt;script&gt;test&lt;/script&gt;')&&!str_contains($markup,'<script>test</script>'));
 if(in_array('--db-temp',$argv??[],true)){
     $db=db();
+    require __DIR__.'/reader-economy-fixture.php';economy_temp_fixture($db);
     $db->exec('CREATE TEMPORARY TABLE portal_readers (telegram_user_id VARCHAR(20) PRIMARY KEY,display_name VARCHAR(255)) ENGINE=InnoDB');
     $schema=file_get_contents(__DIR__.'/../reader-profile-schema.sql');
     foreach(explode(';',$schema) as $sql){
@@ -43,6 +44,9 @@ if(in_array('--db-temp',$argv??[],true)){
     rp_reject(fn()=>rp_change($db,'102',['action'=>'edit_resource','item_id'=>$id,'url'=>'https://example.net','visibility'=>'members']));
     rp_change($db,'101',['action'=>'delete_resource','item_id'=>$id]);rp_check(!rp_load($db,'101')['resources']);
     rp_change($db,'101',array_replace($draft,['display_name'=>'']));rp_check(rp_name($db,'101')==='Telegram A');
+    rp_check(rd_balance($db,'101')==='0.200000');
+    rp_change($db,'101',['action'=>'add_interest','label'=>'Новый интерес','visibility'=>'private']);
+    rp_check(rd_balance($db,'101')==='0.200000');
     echo "READER_PROFILE_DB_TEST_OK\n";
 }
 echo "READER_PROFILE_TEST_OK\n";
