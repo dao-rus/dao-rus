@@ -13,6 +13,7 @@ check_reader(reader_return('/?feed=news')==='/?feed=news');
 check_reader(reader_return('/auth/profile.php')==='/auth/profile.php');
 check_reader(reader_return('/auth/exchange.php')==='/auth/exchange.php');
 check_reader(reader_return('/auth/tokens.php')==='/auth/tokens.php');
+check_reader(reader_return('/auth/code.php')==='/auth/code.php');
 check_reader(reader_return('/auth/profile.php?x=y')==='/');
 $key=openssl_pkey_new(['private_key_bits'=>2048,'private_key_type'=>OPENSSL_KEYTYPE_RSA]);
 openssl_pkey_export($key,$private);$details=openssl_pkey_get_details($key);

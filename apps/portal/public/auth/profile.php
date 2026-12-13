@@ -8,6 +8,7 @@ require_once __DIR__.'/../admin/reader-network.php';
 require_once __DIR__.'/../admin/reader-signals.php';
 require_once __DIR__.'/../admin/reader-trust.php';
 require_once __DIR__.'/../admin/reader-karma.php';
+require_once __DIR__.'/../admin/reader-code.php';
 ini_set('display_errors','0');
 reader_headers();
 $method=$_SERVER['REQUEST_METHOD']??'GET';
@@ -44,6 +45,7 @@ try {
     $html.='<p class="rp-muted">Вход на портал не означает вступления в ДАО, принятия Кодекса или получения права голоса.</p></section>';
     if($error!=='')$html.='<p class="rp-error" role="alert">'.h($error).'</p>';
     elseif(($_GET['saved']??null)==='1')$html.='<p class="rp-notice" role="status">Изменения сохранены.</p>';
+    $html.=cd_notice($db,$a['id']);
     $html.=rt_self_ui($db,$a['id'],$csrf);
     $html.=rk_self_ui($db,$a['id'],$csrf);
     $html.=rc_self_ui($a['id']);

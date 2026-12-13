@@ -7,7 +7,7 @@ function reader_core_nav(string $current): string {
         'network'=>['Сеть','/auth/network.php'],
         'cells'=>['Соты','/auth/network.php?view=cells'],
         'exchange'=>['Обмен','/auth/exchange.php'],
-        'code'=>['Кодекс',null],
+        'code'=>['Кодекс','/auth/code.php'],
         'veche'=>['Вече',null],
     ];
     $out='<nav class="reader-core-nav" aria-label="Разделы ДАО">';

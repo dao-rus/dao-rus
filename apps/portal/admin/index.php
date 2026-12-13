@@ -66,7 +66,7 @@ if ($method==='POST' && ($_POST['action']??'')==='login' && empty($_SESSION['adm
 }
 function page_top(string $title): void {
     echo '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).' — Русь</title><link rel="stylesheet" href="style.css?v=analytics1"><script defer src="editor.js?v=media-auth2"></script></head><body><header><strong>РУСЬ · Редакция</strong>';
-    if (!empty($_SESSION['admin'])) echo '<nav><a href="?section=rubrics">Рубрики</a><a href="?section=authors">Авторы</a><a href="?section=articles">Материалы</a><a href="?section=media">Медиа</a><a href="?section=join">Вступить в ДАО</a><a href="?section=analytics">Статистика</a><a href="?section=roster">Участники</a><a href="?section=trust">Ядро доверия</a><a href="?section=darus">DARUS</a><a href="?section=broadcast">Оповещения</a><a href="?section=moderation">Модерация</a><a href="?section=settings">Настройки сайта</a><form method="post"><input type="hidden" name="csrf" value="'.h(csrf()).'"><button name="action" value="logout">Выйти</button></form></nav>';
+    if (!empty($_SESSION['admin'])) echo '<nav><a href="?section=rubrics">Рубрики</a><a href="?section=authors">Авторы</a><a href="?section=articles">Материалы</a><a href="?section=media">Медиа</a><a href="?section=join">Вступить в ДАО</a><a href="?section=analytics">Статистика</a><a href="?section=roster">Участники</a><a href="?section=trust">Ядро доверия</a><a href="?section=darus">DARUS</a><a href="?section=code">Кодекс</a><a href="?section=broadcast">Оповещения</a><a href="?section=moderation">Модерация</a><a href="?section=settings">Настройки сайта</a><form method="post"><input type="hidden" name="csrf" value="'.h(csrf()).'"><button name="action" value="logout">Выйти</button></form></nav>';
     echo '</header><main><h1>'.h($title).'</h1>';
 }
 function bottom(): void { echo '</main><footer>Децентрализованная автономная организация Русь</footer></body></html>'; }
@@ -83,6 +83,7 @@ if ($section==='analytics') analytics_admin();
 if ($section==='roster') { require __DIR__.'/roster-ui.php'; roster_admin(); }
 if ($section==='trust') { require __DIR__.'/trust-ui.php'; trust_admin(); }
 if ($section==='darus') { require __DIR__.'/darus-ui.php'; darus_admin(); }
+if ($section==='code') { require __DIR__.'/code-ui.php'; code_admin(); }
 if ($section==='broadcast') { require __DIR__.'/broadcast-ui.php'; broadcast_admin(); }
 if ($section==='moderation') { require __DIR__.'/moderation-ui.php'; moderation_admin(); }
 if ($section==='media') {

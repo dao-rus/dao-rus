@@ -61,3 +61,20 @@
 .rs-tabs a[aria-current="page"]{background:#192C3D;color:#F2F0E9}
 .rs-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px}.rs-actions form{margin:0}
 @media(max-width:600px){.rs-tile{padding:6px}.rs-tile a:last-child{padding:2px 6px}}
+
+/* Canonical code and its separate advisory tier. */
+.cd-tier{margin:24px 0;padding-top:16px;border-top:1px solid #c6bda9}
+.cd-rules{padding-left:30px;margin:18px 0}
+.cd-rules>li{padding:10px 0 18px 5px}
+.cd-rules>li::marker{font-size:1.35rem;font-weight:bold;color:#192C3D}
+.cd-rule{font-size:1.2rem;font-weight:600;line-height:1.5;margin:0 0 8px}
+.cd-category{margin:20px 0}.cd-recommendation{padding:14px 0;border-top:1px solid #ddd6c9}
+.cd-recommendation h4{font-size:1.1rem;margin:0 0 6px}
+.cd-discussion{font-size:0.95rem;margin:8px 0}.cd-discussion-link{display:inline-block;padding:6px 0}
+.cd-comment{border:1px solid #c6bda9;border-radius:4px;padding:12px;margin:10px 0;overflow-wrap:anywhere}
+.cd-reply{margin-left:24px;border-left:3px solid #c6bda9}
+.cd-meta{color:#59636c;font-size:0.85rem;margin:0 0 8px}
+.cd-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.cd-form{margin:8px 0}.cd-comment details{margin:8px 0}.cd-comment summary{cursor:pointer}
+.cd-comment .rs-actions{margin-bottom:4px}
+@media(max-width:600px){.cd-rules{padding-left:24px}.cd-reply{margin-left:12px}.cd-comment{padding:9px}}
