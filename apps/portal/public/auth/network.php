@@ -45,12 +45,12 @@ try{
         reader_page('Профиль участника',$html,200,'network');
     }
     if(in_array($_GET['view']??null,['cells','interests'],true)&&!isset($_GET['city'])&&!isset($_GET['interest'])){
-        $cities=$_GET['view']==='cells';$groups=rn_groups($db,$cities);
-        $html='<p class="rp-muted">'.($cities?'Соты формируются по месту жительства.':'Сообщества формируются по общим интересам.').' Здесь учитываются только сведения, открытые для сети.</p>';
-        if(!$groups)$html.='<p>Пока нет открытых сообществ. <a href="/auth/profile.php">Заполнить профиль</a>.</p>';
+        $cities=$_GET['view']==='cells';$groups=rn_groups($db,$cities,$a['id']);
+        $html='<p class="rp-muted">'.($cities?'Соты формируются по месту жительства.':'Сообщества формируются по общим интересам.').' В списке видны ваши сообщества и сообщества с открытыми участниками. Число показывает только видимых вам людей.</p>';
+        if(!$groups)$html.='<p>Пока нет доступных сообществ. <a href="/auth/profile.php">Заполнить профиль</a>.</p>';
         else{
             $html.='<ul class="rn-groups">';
-            foreach($groups as $g)$html.='<li><a href="'.h(rn_link([$cities?'city':'interest'=>$g['label']])).'">'.h($g['label']).'</a><span>'.h($g['total']).'</span></li>';
+            foreach($groups as $g)$html.='<li><a href="'.h(rn_link([$cities?'city':'interest'=>$g['label']])).'">'.h($g['label']).'</a>'.(!empty($g['mine'])?' <small class="rp-muted">Ваше сообщество</small>':'').'<span>'.h($g['total']).'</span></li>';
             $html.='</ul>';
         }
         reader_page($cities?'Соты':'Сообщества интересов',$html,200,$cities?'cells':'network');
@@ -60,8 +60,13 @@ try{
     $html='<p><a href="/auth/network.php">Все участники</a> · <a href="/auth/network.php?view=interests">Сообщества интересов</a> · <a href="/auth/network.php?view=cells">Соты</a></p><form class="rn-search" method="get" action="/auth/network.php">';
     foreach(['city','interest'] as $k)if(isset($filters[$k]))$html.='<input type="hidden" name="'.$k.'" value="'.h($filters[$k]).'">';
     $html.='<input name="q" maxlength="100" aria-label="Имя или Telegram" placeholder="Имя или Telegram" value="'.h($filters['q']??'').'"><button type="submit">Найти</button></form>';
-    $rows=rn_list($db,$filters,$page);$more=count($rows)>50;$rows=array_slice($rows,0,50);
-    if(!$rows)$html.='<p>Участники не найдены. <a href="/auth/profile.php">Настроить свой профиль</a>.</p>';
+    $own=rn_own_group($db,$a['id'],$filters);
+    if($own!==null){
+        $name=rp_name($db,$a['id'],$a['name']);$photo=rn_photo($name,reader_avatar_exists($db,$a['id'])?'/auth/avatar.php':null);
+        $html.='<article class="rn-person"><a href="/auth/profile.php" aria-label="Мой профиль">'.$photo.'</a><div><h3><a href="/auth/profile.php">'.h($name).'</a> (вы)</h3><p class="rp-muted">'.(!empty($own['visible'])?'Вы видны другим участникам сообщества.':'Вы состоите в сообществе, но скрыты от других участников.').'</p></div></article>';
+    }
+    $rows=rn_list($db,$filters,$page,$own!==null?$a['id']:null);$more=count($rows)>50;$rows=array_slice($rows,0,50);
+    if(!$rows)$html.=$own!==null?'<p>Других видимых участников не найдено.</p>':'<p>Участники не найдены. <a href="/auth/profile.php">Настроить свой профиль</a>.</p>';
     foreach($rows as $p){
         $href=rn_link(['person'=>$p['public_id']]);$photo=rn_photo($p['name'],!empty($p['has_avatar'])?'/auth/network-avatar.php?person='.$p['public_id']:null);
         $html.='<article class="rn-person"><a href="'.h($href).'" aria-label="Открыть профиль">'. $photo.'</a><div><h3><a href="'.h($href).'">'.h($p['name']).'</a></h3>';

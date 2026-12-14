@@ -37,8 +37,9 @@ function rn_columns(): string {
  CASE WHEN p.facts_visibility='members' THEN p.occupation ELSE NULL END AS occupation,
  (n.show_avatar=1 AND EXISTS(SELECT 1 FROM portal_reader_avatars a WHERE a.telegram_user_id=r.telegram_user_id)) AS has_avatar";
 }
-function rn_list(PDO $db,array $filters,int $page=1): array {
+function rn_list(PDO $db,array $filters,int $page=1,?string $exclude=null): array {
     $sql='SELECT '.rn_columns().rn_base();$args=[];
+    if($exclude!==null){$sql.=' AND r.telegram_user_id<>?';$args[]=$exclude;}
     if(isset($filters['q'])){
         $s='%'.strtr($filters['q'],['!'=>'!!','%'=>'!%','_'=>'!_']).'%';
         $sql.=" AND (COALESCE(CONVERT(p.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci,CONVERT(r.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci) LIKE ? ESCAPE '!' OR (n.show_contact=1 AND CONVERT(r.username USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '!'))";$args[]=$s;$args[]=$s;
@@ -63,10 +64,23 @@ function rn_person(PDO $db,string $public): ?array {
     $q->execute([$public]);$p['resources']=$q->fetchAll(PDO::FETCH_COLUMN);
     return $p;
 }
-function rn_groups(PDO $db,bool $cities): array {
-    if($cities)$sql="SELECT MIN(p.residence_name) AS label,COUNT(*) AS total FROM portal_reader_profiles p JOIN portal_reader_network n ON n.telegram_user_id=p.telegram_user_id WHERE n.listed=1 AND p.facts_visibility='members' AND p.residence_key IS NOT NULL GROUP BY p.residence_key ORDER BY total DESC,label LIMIT 500";
-    else $sql="SELECT MIN(i.label) AS label,COUNT(*) AS total FROM portal_reader_interests i JOIN portal_reader_network n ON n.telegram_user_id=i.telegram_user_id WHERE n.listed=1 AND i.visibility='members' GROUP BY i.normalized_label ORDER BY total DESC,label LIMIT 500";
-    return $db->query($sql)->fetchAll();
+// Membership is derived from the owner's saved fields, not publication flags.
+// The viewer ID must come from the authenticated session, never a request parameter.
+function rn_own_group(PDO $db,string $viewer,array $filters): ?array {
+    if(isset($filters['city'])){
+        $sql="SELECT p.residence_name AS label,(COALESCE(n.listed,0)=1 AND p.facts_visibility='members') AS visible FROM portal_reader_profiles p LEFT JOIN portal_reader_network n ON n.telegram_user_id=p.telegram_user_id WHERE p.telegram_user_id=? AND p.residence_key=?";
+        $key=rp_key($filters['city']);
+    }elseif(isset($filters['interest'])){
+        $sql="SELECT i.label,(COALESCE(n.listed,0)=1 AND i.visibility='members') AS visible FROM portal_reader_interests i LEFT JOIN portal_reader_network n ON n.telegram_user_id=i.telegram_user_id WHERE i.telegram_user_id=? AND i.normalized_label=?";
+        $key=rp_key($filters['interest']);
+    }else return null;
+    $q=$db->prepare($sql);$q->execute([$viewer,$key]);$group=$q->fetch();
+    return $group?:null;
+}
+function rn_groups(PDO $db,bool $cities,?string $viewer=null): array {
+    if($cities)$sql="SELECT MIN(p.residence_name) AS label,COUNT(*) AS total,MAX(p.telegram_user_id=?) AS mine FROM portal_reader_profiles p LEFT JOIN portal_reader_network n ON n.telegram_user_id=p.telegram_user_id WHERE p.residence_key IS NOT NULL AND ((n.listed=1 AND p.facts_visibility='members') OR p.telegram_user_id=?) GROUP BY p.residence_key ORDER BY mine DESC,total DESC,label LIMIT 500";
+    else $sql="SELECT MIN(i.label) AS label,COUNT(*) AS total,MAX(i.telegram_user_id=?) AS mine FROM portal_reader_interests i LEFT JOIN portal_reader_network n ON n.telegram_user_id=i.telegram_user_id WHERE ((n.listed=1 AND i.visibility='members') OR i.telegram_user_id=?) GROUP BY i.normalized_label ORDER BY mine DESC,total DESC,label LIMIT 500";
+    $q=$db->prepare($sql);$q->execute([$viewer,$viewer]);return $q->fetchAll();
 }
 function rn_avatar(PDO $db,string $public): ?string {
     if(!rn_public_id($public))return null;
@@ -86,7 +100,7 @@ function rn_settings_form(array $n,string $csrf): string {
     foreach(['listed'=>'Показывать мой профиль вошедшим на портал','show_avatar'=>'Показывать аватар в сети','show_contact'=>'Показывать ссылку на мой Telegram'] as $key=>$label){
         $s.='<label class="rn-check"><input type="checkbox" name="'.$key.'" value="1"'.(!empty($n[$key])?' checked':'').'> '.h($label).'</label>';
     }
-    $s.='<p class="rp-muted">В сети будет видно отображаемое имя и сведения, для которых вы выбрали «Вошедшим на портал». Город и интересы сформируют связи с сообществами. Без первого флажка профиль не виден другим. Возраст, образование и семейное положение пока доступны только вам.</p><button type="submit">Сохранить видимость</button></form>';
+    $s.='<p class="rp-muted">В сети будет видно отображаемое имя и сведения, для которых вы выбрали «Вошедшим на портал». Город и интересы определяют принадлежность к сообществам независимо от видимости. В своих сообществах вы всегда видите себя. Без первого флажка профиль не виден другим. Возраст, образование и семейное положение пока доступны только вам.</p><button type="submit">Сохранить видимость</button></form>';
     if(!empty($n['listed'])&&rn_public_id($n['public_id']??null))$s.='<p><a href="'.h(rn_link(['person'=>$n['public_id']])).'">Мой профиль в сети →</a></p>';
     return $s.'</section>';
 }

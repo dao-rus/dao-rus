@@ -36,6 +36,6 @@ function rp_form(array $p,string $csrf,array $draft=[]): string {
         .rp_input('education','Образование',$p['education'],255)
         .rp_input('family_status','Семейное положение',$p['family_status'],100)
         .rp_input('age','Возраст',$p['age'],3)
-        .'<label class="rp-field"><span>Кому видны сведения о себе и городе</span>'.rp_vis_select('facts_visibility',$p['facts_visibility']).'</label><p class="rp-muted">Город и интересы связывают вас с сотами и сообществами. Другие увидят только сведения с разрешённой видимостью, если вы включили показ профиля в сети.</p><button type="submit">Сохранить профиль</button></form></section>';
+        .'<label class="rp-field"><span>Кому видны сведения о себе и городе</span>'.rp_vis_select('facts_visibility',$p['facts_visibility']).'</label><p class="rp-muted">Город и интересы определяют ваши соты и сообщества. Настройки видимости не меняют принадлежность к ним. Другие увидят только разрешённые сведения при включённом показе профиля.</p><button type="submit">Сохранить профиль</button></form></section>';
     return $out.rp_items($p,$csrf,true,$draft).rp_items($p,$csrf,false,$draft);
 }
