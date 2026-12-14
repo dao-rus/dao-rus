@@ -128,6 +128,12 @@ function reader_register(PDO $db,array $p): void {
         if(!is_string($sub)||!hash_equals($sub,$p['subject']))throw new RuntimeException('Reader identity conflict');
         $q=$db->prepare('UPDATE portal_readers SET display_name=?,username=?,last_login_at=UTC_TIMESTAMP() WHERE telegram_user_id=?');
         $q->execute([$p['name'],$p['username'],$p['id']]);
+        $q=$db->prepare('SELECT public_id FROM portal_reader_network WHERE telegram_user_id=?');
+        $q->execute([$p['id']]);
+        if(!$q->fetchColumn()){
+            $q=$db->prepare('INSERT INTO portal_reader_network(telegram_user_id,public_id,updated_at) VALUES (?,?,UTC_TIMESTAMP())');
+            $q->execute([$p['id'],bin2hex(random_bytes(16))]);
+        }
         $db->commit();
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }

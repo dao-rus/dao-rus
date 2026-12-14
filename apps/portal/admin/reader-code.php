@@ -112,7 +112,7 @@ function cd_count(PDO $db,string $section): int {
 }
 function cd_comments(PDO $db,string $viewer,string $section,string $sort,int $page): array {
     if(cd_section($db,$section)===null)return [[],[],false];
-    $cols="c.id,c.parent_id,c.author_id,c.section_version,c.created_at,c.updated_at,c.hidden_at,c.deleted_at,c.hidden_reason,c.pinned_at,CASE WHEN c.hidden_at IS NULL AND c.deleted_at IS NULL THEN c.body ELSE NULL END AS body,COALESCE(p.display_name,r.display_name) AS name,CASE WHEN n.listed=1 THEN n.public_id ELSE NULL END AS public_id,COALESCE(hh.helpful,0) AS helpful,COALESCE(hh.helped,0) AS helped";
+    $cols="c.id,c.parent_id,c.author_id,c.section_version,c.created_at,c.updated_at,c.hidden_at,c.deleted_at,c.hidden_reason,c.pinned_at,CASE WHEN c.hidden_at IS NULL AND c.deleted_at IS NULL THEN c.body ELSE NULL END AS body,COALESCE(p.display_name,r.display_name) AS name,n.public_id,COALESCE(hh.helpful,0) AS helpful,COALESCE(hh.helped,0) AS helped";
     $from=' FROM portal_code_comments c JOIN portal_readers r ON r.telegram_user_id=c.author_id LEFT JOIN portal_reader_profiles p ON p.telegram_user_id=r.telegram_user_id LEFT JOIN portal_reader_network n ON n.telegram_user_id=r.telegram_user_id LEFT JOIN (SELECT comment_id,COUNT(*) AS helpful,MAX(reader_id=?) AS helped FROM portal_code_helpful GROUP BY comment_id) hh ON hh.comment_id=c.id WHERE c.section_key=?';
     $offset=(max(1,min(1000,$page))-1)*25;
     $q=$db->prepare('SELECT '.$cols.$from.' AND c.parent_id IS NULL ORDER BY (c.pinned_at IS NOT NULL) DESC,'.($sort==='top'?'helpful DESC,':'').'c.created_at DESC,c.id DESC LIMIT 26 OFFSET '.$offset);

@@ -46,7 +46,7 @@ try{
     }
     if(in_array($_GET['view']??null,['cells','interests'],true)&&!isset($_GET['city'])&&!isset($_GET['interest'])){
         $cities=$_GET['view']==='cells';$groups=rn_groups($db,$cities,$a['id']);
-        $html='<p class="rp-muted">'.($cities?'Соты формируются по месту жительства.':'Сообщества формируются по общим интересам.').' В списке видны ваши сообщества и сообщества с открытыми участниками. Число показывает только видимых вам людей.</p>';
+        $html='<p class="rp-muted">'.($cities?'Соты формируются по месту жительства.':'Сообщества формируются по общим интересам.').' Число рядом с названием — количество участников.</p>';
         if(!$groups)$html.='<p>Пока нет доступных сообществ. <a href="/auth/profile.php">Заполнить профиль</a>.</p>';
         else{
             $html.='<ul class="rn-groups">';
@@ -63,10 +63,10 @@ try{
     $own=rn_own_group($db,$a['id'],$filters);
     if($own!==null){
         $name=rp_name($db,$a['id'],$a['name']);$photo=rn_photo($name,reader_avatar_exists($db,$a['id'])?'/auth/avatar.php':null);
-        $html.='<article class="rn-person"><a href="/auth/profile.php" aria-label="Мой профиль">'.$photo.'</a><div><h3><a href="/auth/profile.php">'.h($name).'</a> (вы)</h3><p class="rp-muted">'.(!empty($own['visible'])?'Вы видны другим участникам сообщества.':'Вы состоите в сообществе, но скрыты от других участников.').'</p></div></article>';
+        $html.='<article class="rn-person"><a href="/auth/profile.php" aria-label="Мой профиль">'.$photo.'</a><div><h3><a href="/auth/profile.php">'.h($name).'</a> (вы)</h3></div></article>';
     }
     $rows=rn_list($db,$filters,$page,$own!==null?$a['id']:null);$more=count($rows)>50;$rows=array_slice($rows,0,50);
-    if(!$rows)$html.=$own!==null?'<p>Других видимых участников не найдено.</p>':'<p>Участники не найдены. <a href="/auth/profile.php">Настроить свой профиль</a>.</p>';
+    if(!$rows)$html.=$own!==null?'<p>Других участников пока нет.</p>':'<p>Участники не найдены. <a href="/auth/profile.php">Настроить свой профиль</a>.</p>';
     foreach($rows as $p){
         $href=rn_link(['person'=>$p['public_id']]);$photo=rn_photo($p['name'],!empty($p['has_avatar'])?'/auth/network-avatar.php?person='.$p['public_id']:null);
         $html.='<article class="rn-person"><a href="'.h($href).'" aria-label="Открыть профиль">'. $photo.'</a><div><h3><a href="'.h($href).'">'.h($p['name']).'</a></h3>';

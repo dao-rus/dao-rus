@@ -31,48 +31,51 @@ if(in_array('--db-temp',$argv??[],true)){
     $db->exec("INSERT INTO portal_reader_avatars VALUES ('101','avatar')");
     rn_save($db,'101',['listed'=>'1','show_avatar'=>'1','show_contact'=>'1']);
     rn_save($db,'102',['listed'=>'1']);
+    rn_save($db,'103',[]);
+    $db->exec("UPDATE portal_reader_network SET listed=0 WHERE telegram_user_id IN ('102','103')");
     $a=rn_settings($db,'101')['public_id'];$b=rn_settings($db,'102')['public_id'];
-    rn_check(count(rn_list($db,[]))===2);
-    rn_check(count(rn_list($db,['city'=>'москва']))===1);
-    rn_check(count(rn_list($db,['interest'=>'история']))===1);
+    rn_check(count(rn_list($db,[]))===3);
+    rn_check(!str_contains(rn_settings_form(rn_settings($db,'101'),'csrf'),'name="listed"'));
+    rn_check(count(rn_list($db,['city'=>'москва']))===3);
+    rn_check(count(rn_list($db,['interest'=>'история']))===3);
     rn_check(count(rn_list($db,['q'=>'secret_b']))===0);
     rn_check(count(rn_list($db,['q'=>'@test_a']))===1);
     rn_check(count(rn_list($db,['q'=>'%']))===0);
     $p=rn_person($db,$a);rn_check($p['bio']===null&&$p['city']==='Москва'&&count($p['interests'])===1&&!$p['resources']&&!empty($p['has_avatar']));
-    $p=rn_person($db,$b);rn_check($p['username']===null&&$p['city']===null&&!$p['interests']);
-    rn_check((int)rn_groups($db,true)[0]['total']===1&&(int)rn_groups($db,false)[0]['total']===1);
+    $p=rn_person($db,$b);rn_check($p['username']===null&&$p['city']==='Москва'&&count($p['interests'])===1&&$p['occupation']===null&&$p['bio']===null&&!$p['resources']);
+    rn_check((int)rn_groups($db,true)[0]['total']===3&&(int)rn_groups($db,false)[0]['total']===3);
     rn_check(rn_avatar($db,$a)==='avatar'&&rn_avatar($db,$b)===null);
     rn_save($db,'101',[]);
-    rn_check(rn_settings($db,'101')['public_id']===$a&&rn_person($db,$a)===null&&rn_avatar($db,$a)===null);
-    rn_check(count(rn_list($db,[]))===1&&!rn_groups($db,true)&&!rn_groups($db,false));
-    // Hidden owner, including a user who has never saved network settings.
+    rn_check(rn_settings($db,'101')['public_id']===$a&&rn_person($db,$a)!==null&&rn_avatar($db,$a)===null);
+    rn_check(count(rn_list($db,[]))===3&&count(rn_groups($db,true))===1&&count(rn_groups($db,false))===1);
+    // Legacy listing flag cannot hide a member.
     foreach(['101','102','103'] as $viewer){
         foreach([['city'=>'москва'],['interest'=>'история']] as $filter){
             $own=rn_own_group($db,$viewer,$filter);
-            rn_check($own!==null&&(int)$own['visible']===0);
-            rn_check(!rn_list($db,$filter,1,$viewer));
+            rn_check($own!==null&&(int)$own['visible']===1);
+            rn_check(count(rn_list($db,$filter,1,$viewer))===2);
         }
         foreach([true,false] as $cities){
             $groups=rn_groups($db,$cities,$viewer);
-            rn_check(count($groups)===1&&(int)$groups[0]['total']===1&&(int)$groups[0]['mine']===1);
+            rn_check(count($groups)===1&&(int)$groups[0]['total']===3&&(int)$groups[0]['mine']===1);
         }
         rn_check(rn_own_group($db,$viewer,['city'=>'Тверь'])===null);
     }
     $db->exec("INSERT INTO portal_readers VALUES ('104','D','test_d')");
-    rn_check(!rn_groups($db,true,'104')&&!rn_groups($db,false,'104'));
+    rn_check(count(rn_groups($db,true,'104'))===1&&count(rn_groups($db,false,'104'))===1);
     rn_check(rn_own_group($db,'104',['city'=>'Москва'])===null);
     rn_save($db,'101',['listed'=>'1','show_avatar'=>'1']);
     rn_check((int)rn_own_group($db,'101',['city'=>'Москва'])['visible']===1);
     rn_check((int)rn_own_group($db,'101',['interest'=>'История'])['visible']===1);
-    rn_check(!rn_list($db,['city'=>'Москва'],1,'101'));
-    rn_check(count(rn_list($db,['city'=>'Москва'],1,'103'))===1);
-    rn_check((int)rn_groups($db,true,'101')[0]['total']===1);
-    rn_check((int)rn_groups($db,true,'103')[0]['total']===2);
-    rn_check((int)rn_groups($db,true,'104')[0]['total']===1);
-    rn_check((int)rn_groups($db,false,'103')[0]['total']===2);
+    rn_check(count(rn_list($db,['city'=>'Москва'],1,'101'))===2);
+    rn_check(count(rn_list($db,['city'=>'Москва'],1,'103'))===2);
+    rn_check((int)rn_groups($db,true,'101')[0]['total']===3);
+    rn_check((int)rn_groups($db,true,'103')[0]['total']===3);
+    rn_check((int)rn_groups($db,true,'104')[0]['total']===3);
+    rn_check((int)rn_groups($db,false,'103')[0]['total']===3);
     $db->exec("UPDATE portal_reader_profiles SET residence_name='Tver',residence_key='tver' WHERE telegram_user_id='103'");
     rn_check(rn_own_group($db,'103',['city'=>'Москва'])===null&&rn_own_group($db,'103',['city'=>'Tver'])!==null);
-    rn_check(count(rn_groups($db,true,'103'))===2&&count(rn_groups($db,true,'104'))===1);
+    rn_check(count(rn_groups($db,true,'103'))===2&&count(rn_groups($db,true,'104'))===2);
     echo "READER_NETWORK_DB_TEST_OK\n";
 }
 echo "READER_NETWORK_TEST_OK\n";

@@ -39,7 +39,7 @@ if(in_array('--db-temp',$argv??[],true)){
     rt_check(rt_status(rt_graph($db),'105')==='verified');
     rt_check(rt_revoke($db,'101',rt_existing($db,'101','105')));
     rt_check(rt_status(rt_graph($db),'105')==='unverified');
-    rt_reject(fn()=>rt_create($db,'101',$a));rt_reject(fn()=>rt_create($db,'101',$d));
+    rt_reject(fn()=>rt_create($db,'101',$a));rt_check(rt_target($db,$d)==='104');
     rt_check(rt_create($db,'101',$b));rt_check(!rt_create($db,'101',$b));
     rt_check(rt_create($db,'102',$c));rt_check(rt_create($db,'103',$b));
     $g=rt_graph($db);rt_check(count($g['verified'])===3&&$g['points']['102']===2);
@@ -48,15 +48,15 @@ if(in_array('--db-temp',$argv??[],true)){
     rt_check(!rt_revoke($db,'101',$edge));
     rt_check(rt_create($db,'101',$b));rt_check(rt_existing($db,'101','102')!==$edge);
     $db->exec("UPDATE portal_reader_network SET listed=0 WHERE telegram_user_id='102'");
-    rt_check(rt_target($db,$b)===null);
-    $html=rt_self_ui($db,'101','csrf-test');rt_check(str_contains($html,'Скрытый профиль')&&!str_contains($html,'person='.$b));
+    rt_check(rt_target($db,$b)==='102');
+    $html=rt_self_ui($db,'101','csrf-test');rt_check(str_contains($html,'person='.$b)&&!str_contains($html,'Скрытый профиль'));
     rt_check(rt_revoke($db,'101',rt_existing($db,'101','102')));
     rt_check(count(rt_graph($db)['verified'])===1);
     rt_check(rt_revoke($db,'102',rt_existing($db,'102','103')));
-    rt_check(rt_other_ui($db,'101',$b,'csrf-test')==='');
+    rt_check(rt_other_ui($db,'101',$b,'csrf-test')!=='');
     rt_check(rd_balance($db,'101')==='0.200000'&&rd_balance($db,'102')==='0.100000'&&rd_balance($db,'103')==='0.100000');
     rt_reject(fn()=>rk_set($db,'101',$a,1));
-    rt_reject(fn()=>rk_set($db,'101',$d,1));
+    rt_check(rk_set($db,'101',$d,1)&&rk_score($db,'104')===1);
     rt_check(rk_set($db,'101',$c,1)&&!rk_set($db,'101',$c,1)&&rk_score($db,'103')===1);
     rt_check(rk_set($db,'102',$c,-1)&&rk_score($db,'103')===0);
     rt_check(rk_set($db,'104',$c,-1)&&rk_score($db,'103')===0);

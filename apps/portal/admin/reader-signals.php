@@ -86,7 +86,7 @@ function rs_network(PDO $db,?string $kind,string $search='',int $page=1): array 
  LEFT JOIN portal_reader_network n ON n.telegram_user_id=s.telegram_user_id
  LEFT JOIN portal_reader_profiles p ON p.telegram_user_id=s.telegram_user_id
  WHERE s.status='active' AND s.kind<>'dating'
- AND ((s.visibility='members' AND n.listed=1) OR (s.visibility='network_blind' AND s.kind IN ('need','have')))";
+ AND ((s.visibility='members') OR (s.visibility='network_blind' AND s.kind IN ('need','have')))";
     $args=[];
     if($kind!==null){$sql.=' AND s.kind=?';$args[]=rs_kind($kind);}
     if($search!==''){$q='%'.strtr($search,['!'=>'!!','%'=>'!%','_'=>'!_']).'%';$sql.=" AND (s.label LIKE ? ESCAPE '!' OR s.description LIKE ? ESCAPE '!')";$args[]=$q;$args[]=$q;}
@@ -95,7 +95,7 @@ function rs_network(PDO $db,?string $kind,string $search='',int $page=1): array 
 }
 function rs_person(PDO $db,string $public): array {
     if(!rn_public_id($public))return [];
-    $q=$db->prepare("SELECT s.kind,s.label,s.description FROM portal_reader_signals s JOIN portal_reader_network n ON n.telegram_user_id=s.telegram_user_id WHERE n.public_id=? AND n.listed=1 AND s.status='active' AND s.visibility='members' AND s.kind<>'dating' ORDER BY s.updated_at DESC,s.id");
+    $q=$db->prepare("SELECT s.kind,s.label,s.description FROM portal_reader_signals s JOIN portal_reader_network n ON n.telegram_user_id=s.telegram_user_id WHERE n.public_id=? AND s.status='active' AND s.visibility='members' AND s.kind<>'dating' ORDER BY s.updated_at DESC,s.id");
     $q->execute([$public]);return $q->fetchAll();
 }
 function rs_href(array $params=[]): string {return '/auth/exchange.php'.($params?'?'.http_build_query($params,'','&',PHP_QUERY_RFC3986):'');}

@@ -86,7 +86,7 @@ function rp_change(PDO $db,string $owner,array $post): void {
             }else{
                 $value=$interest?rp_text($post['label']??null,80):rp_url($post['url']??null);
                 if($value==='')throw new InvalidArgumentException('Заполните поле.');
-                $key=$interest?rp_key($value):hash('sha256',$value);$vis=rp_visibility($post['visibility']??null);
+                $key=$interest?rp_key($value):hash('sha256',$value);$vis=$interest?'members':rp_visibility($post['visibility']??null);
                 $field=$interest?'label':'url';$keyField=$interest?'normalized_label':'url_hash';
                 if($editing){
                     $q=$db->prepare("UPDATE $table SET $field=?,$keyField=?,visibility=? WHERE id=? AND telegram_user_id=?");$q->execute([$value,$key,$vis,$item,$owner]);

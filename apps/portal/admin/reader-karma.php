@@ -50,12 +50,12 @@ function rk_other_ui(PDO $db,string $viewer,string $public,string $csrf): string
 }
 function rk_self_ui(PDO $db,string $id,string $csrf): string {
     $out='<section class="rp-section"><h2>Карма</h2><p><strong>'.h(rk_score($db,$id)).'</strong></p><p class="rp-muted">Положительные оценки за опыт взаимодействия за вычетом отрицательных, не ниже нуля.</p>';
-    $q=$db->prepare("SELECT k.id,k.sign,n.public_id,CASE WHEN n.listed=1 THEN COALESCE(p.display_name,r.display_name) ELSE NULL END AS name FROM portal_karma_signals k JOIN portal_readers r ON r.telegram_user_id=k.subject_id LEFT JOIN portal_reader_profiles p ON p.telegram_user_id=k.subject_id LEFT JOIN portal_reader_network n ON n.telegram_user_id=k.subject_id WHERE k.actor_id=? AND k.revoked_at IS NULL ORDER BY k.created_at DESC");
+    $q=$db->prepare("SELECT k.id,k.sign,n.public_id,COALESCE(p.display_name,r.display_name) AS name FROM portal_karma_signals k JOIN portal_readers r ON r.telegram_user_id=k.subject_id LEFT JOIN portal_reader_profiles p ON p.telegram_user_id=k.subject_id LEFT JOIN portal_reader_network n ON n.telegram_user_id=k.subject_id WHERE k.actor_id=? AND k.revoked_at IS NULL ORDER BY k.created_at DESC");
     $q->execute([$id]);$rows=$q->fetchAll();
     if($rows){
         $out.='<details><summary>Мои оценки</summary>';
         foreach($rows as $r){
-            $out.='<div class="rs-actions"><span>'.($r['name']!==null?'<a href="/auth/network.php?person='.h($r['public_id']).'">'.h($r['name']).'</a>':'Скрытый профиль').' · '.((int)$r['sign']===1?'Хороший опыт':'Есть проблема').'</span>'.rk_form($csrf,'revoke','rating',$r['id'],'Отозвать').'</div>';
+            $out.='<div class="rs-actions"><span>'.($r['name']!==null?'<a href="/auth/network.php?person='.h($r['public_id']).'">'.h($r['name']).'</a>':'Профиль недоступен').' · '.((int)$r['sign']===1?'Хороший опыт':'Есть проблема').'</span>'.rk_form($csrf,'revoke','rating',$r['id'],'Отозвать').'</div>';
         }
         $out.='</details>';
     }

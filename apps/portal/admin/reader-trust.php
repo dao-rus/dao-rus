@@ -33,7 +33,7 @@ function rt_transaction(PDO $db,callable $fn): mixed {
 }
 function rt_target(PDO $db,string $public,bool $lock=false): ?string {
     if(!preg_match('/^[a-f0-9]{32}$/D',$public))return null;
-    $q=$db->prepare('SELECT telegram_user_id FROM portal_reader_network WHERE public_id=? AND listed=1'.($lock?' FOR UPDATE':''));
+    $q=$db->prepare('SELECT telegram_user_id FROM portal_reader_network WHERE public_id=?'.($lock?' FOR UPDATE':''));
     $q->execute([$public]);$id=$q->fetchColumn();return $id!==false?(string)$id:null;
 }
 function rt_existing(PDO $db,string $viewer,string $subject): ?string {
@@ -115,12 +115,12 @@ function rt_other_ui(PDO $db,string $viewer,string $public,string $csrf): string
 function rt_self_ui(PDO $db,string $owner,string $csrf): string {
     $g=rt_graph($db);
     $out='<section class="rp-section"><h2>Верификация</h2>'.rt_summary($g,$owner);
-    $q=$db->prepare("SELECT e.id,e.created_at,n.public_id,r.telegram_user_id IS NOT NULL AS registered,CASE WHEN n.listed=1 THEN COALESCE(p.display_name,r.display_name) ELSE NULL END AS name FROM portal_trust_edges e LEFT JOIN portal_readers r ON r.telegram_user_id=e.subject_id LEFT JOIN portal_reader_profiles p ON p.telegram_user_id=e.subject_id LEFT JOIN portal_reader_network n ON n.telegram_user_id=e.subject_id WHERE e.verifier_id=? AND e.revoked_at IS NULL ORDER BY e.created_at DESC");
+    $q=$db->prepare("SELECT e.id,e.created_at,n.public_id,r.telegram_user_id IS NOT NULL AS registered,COALESCE(p.display_name,r.display_name) AS name FROM portal_trust_edges e LEFT JOIN portal_readers r ON r.telegram_user_id=e.subject_id LEFT JOIN portal_reader_profiles p ON p.telegram_user_id=e.subject_id LEFT JOIN portal_reader_network n ON n.telegram_user_id=e.subject_id WHERE e.verifier_id=? AND e.revoked_at IS NULL ORDER BY e.created_at DESC");
     $q->execute([$owner]);$rows=$q->fetchAll();
     if($rows){
         $out.='<h3>Мои подтверждения</h3>';
         foreach($rows as $r){
-            $out.='<div class="rs-actions"><span>'.($r['name']!==null?'<a href="/auth/network.php?person='.h($r['public_id']).'">'.h($r['name']).'</a>':(!empty($r['registered'])?'Скрытый профиль':'Ещё не зарегистрирован в Ядре')).' · '.h(substr($r['created_at'],0,10)).'</span>'.rt_form($csrf,'revoke','edge',$r['id'],'Отозвать').'</div>';
+            $out.='<div class="rs-actions"><span>'.($r['name']!==null?'<a href="/auth/network.php?person='.h($r['public_id']).'">'.h($r['name']).'</a>':(!empty($r['registered'])?'Профиль недоступен':'Ещё не зарегистрирован в Ядре')).' · '.h(substr($r['created_at'],0,10)).'</span>'.rt_form($csrf,'revoke','edge',$r['id'],'Отозвать').'</div>';
         }
     }
     return $out.'</section>';

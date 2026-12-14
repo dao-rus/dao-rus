@@ -25,4 +25,21 @@ check_reader($p['id']==='123456789'&&$p['subject']==='OIDC-test-sub'&&$p['userna
 foreach([['aud'=>'another'],['iss'=>'https://evil.test'],['exp'=>time()-100],['iat'=>time()-1000],['id'=>null],['sub'=>null],['id'=>'invalid'],['id'=>4503599627370496]] as $bad)rejects(fn()=>reader_claims($sign(array_replace($claims,$bad)),$j));
 rejects(fn()=>reader_claims(\Firebase\JWT\JWT::encode($claims,str_repeat('x',32),'HS256','test'),$j));
 $parts=explode('.',$sign($claims));$parts[1]=reader_b64(json_encode(array_replace($claims,['id'=>42])));rejects(fn()=>reader_claims(implode('.',$parts),$j));
+if(in_array('--db-temp',$argv??[],true)){
+    $db=db();
+    $db->exec('CREATE TEMPORARY TABLE portal_readers (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,oidc_subject VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin UNIQUE,display_name VARCHAR(255),username VARCHAR(64),created_at DATETIME,last_login_at DATETIME) ENGINE=InnoDB');
+    $schema=file_get_contents(__DIR__.'/../reader-network-schema.sql');
+    $schema=str_replace('CREATE TABLE IF NOT EXISTS','CREATE TEMPORARY TABLE',$schema);
+    $schema=preg_replace('/,\\s*FOREIGN KEY \\(telegram_user_id\\) REFERENCES portal_readers\\(telegram_user_id\\) ON DELETE CASCADE/','',$schema);
+    $db->exec($schema);
+    reader_register($db,$p);
+    $id=$db->query('SELECT public_id FROM portal_reader_network')->fetchColumn();
+    check_reader(is_string($id)&&preg_match('/^[a-f0-9]{32}$/D',$id)===1);
+    $db->exec('UPDATE portal_reader_network SET show_contact=1');
+    reader_register($db,$p);
+    $row=$db->query('SELECT public_id,show_contact FROM portal_reader_network')->fetch();
+    check_reader($row['public_id']===$id&&(int)$row['show_contact']===1);
+    check_reader((int)$db->query('SELECT COUNT(*) FROM portal_reader_network')->fetchColumn()===1);
+    echo "READER_AUTH_DB_TEST_OK\n";
+}
 echo "READER_AUTH_TEST_OK\n";
