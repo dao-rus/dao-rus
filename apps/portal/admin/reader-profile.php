@@ -28,10 +28,10 @@ function rp_url(mixed $v): string {
     return $s;
 }
 function rp_defaults(): array {
-    return ['display_name'=>null,'bio'=>'','bio_visibility'=>'private','residence_name'=>null,'occupation'=>null,'education'=>null,'family_status'=>null,'age'=>null,'facts_visibility'=>'private'];
+    return ['display_name'=>null,'bio'=>'','bio_visibility'=>'private','residence_name'=>null,'occupation'=>null,'education'=>null,'family_status'=>null,'age'=>null,'birth_date'=>null,'facts_visibility'=>'private'];
 }
 function rp_load(PDO $db,string $id): array {
-    $q=$db->prepare('SELECT display_name,bio,bio_visibility,residence_name,occupation,education,family_status,age,facts_visibility FROM portal_reader_profiles WHERE telegram_user_id=?');
+    $q=$db->prepare('SELECT display_name,bio,bio_visibility,residence_name,occupation,education,family_status,age,birth_date,facts_visibility FROM portal_reader_profiles WHERE telegram_user_id=?');
     $q->execute([$id]);$p=$q->fetch()?:rp_defaults();
     $q=$db->prepare('SELECT id,label,visibility FROM portal_reader_interests WHERE telegram_user_id=? ORDER BY id');$q->execute([$id]);$p['interests']=$q->fetchAll();
     $q=$db->prepare('SELECT id,url,visibility FROM portal_reader_resources WHERE telegram_user_id=? ORDER BY id');$q->execute([$id]);$p['resources']=$q->fetchAll();
@@ -54,6 +54,13 @@ function rp_draft(array $post): array {
     if($age!==''){
         if(!is_string($age)||!preg_match('/^[0-9]{1,3}$/D',$age)||(int)$age<1||(int)$age>120)throw new InvalidArgumentException('Укажите возраст от 1 до 120 или оставьте поле пустым.');
         $d['age']=(int)$age;
+    }
+    $birth=$post['birth_date']??'';
+    if($birth!==''){
+        if(!is_string($birth)||!preg_match('/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/D',$birth,$m)
+            ||(int)$m[1]<1000||!checkdate((int)$m[2],(int)$m[3],(int)$m[1])||$birth>gmdate('Y-m-d'))
+            throw new InvalidArgumentException('Укажите действительную дату рождения, не позднее сегодняшнего дня.');
+        $d['birth_date']=$birth;
     }
     return $d;
 }
@@ -83,8 +90,8 @@ function rp_change(PDO $db,string $owner,array $post): void {
 function rp_apply(PDO $db,string $owner,string $action,array $post): void {
     if($action==='save_profile'){
         $d=rp_draft($post);$key=$d['residence_name']===null?null:rp_key($d['residence_name']);
-        $q=$db->prepare('INSERT INTO portal_reader_profiles(telegram_user_id,display_name,bio,bio_visibility,residence_name,residence_key,occupation,education,family_status,age,facts_visibility,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE display_name=VALUES(display_name),bio=VALUES(bio),bio_visibility=VALUES(bio_visibility),residence_name=VALUES(residence_name),residence_key=VALUES(residence_key),occupation=VALUES(occupation),education=VALUES(education),family_status=VALUES(family_status),age=VALUES(age),facts_visibility=VALUES(facts_visibility),updated_at=UTC_TIMESTAMP()');
-        $q->execute([$owner,$d['display_name'],$d['bio'],$d['bio_visibility'],$d['residence_name'],$key,$d['occupation'],$d['education'],$d['family_status'],$d['age'],$d['facts_visibility']]);
+        $q=$db->prepare('INSERT INTO portal_reader_profiles(telegram_user_id,display_name,bio,bio_visibility,residence_name,residence_key,occupation,education,family_status,age,birth_date,facts_visibility,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE display_name=VALUES(display_name),bio=VALUES(bio),bio_visibility=VALUES(bio_visibility),residence_name=VALUES(residence_name),residence_key=VALUES(residence_key),occupation=VALUES(occupation),education=VALUES(education),family_status=VALUES(family_status),age=IF(?,VALUES(age),age),birth_date=IF(?,VALUES(birth_date),birth_date),facts_visibility=VALUES(facts_visibility),updated_at=UTC_TIMESTAMP()');
+        $q->execute([$owner,$d['display_name'],$d['bio'],$d['bio_visibility'],$d['residence_name'],$key,$d['occupation'],$d['education'],$d['family_status'],$d['age'],$d['birth_date'],$d['facts_visibility'],(int)array_key_exists('age',$post),(int)array_key_exists('birth_date',$post)]);
         if($d['residence_name']!==null)rd_credit($db,$owner,'residence_first_filled');
     }elseif(in_array($action,['add_interest','edit_interest','delete_interest','add_resource','edit_resource','delete_resource'],true)){
         $interest=str_ends_with($action,'_interest');$table=$interest?'portal_reader_interests':'portal_reader_resources';
@@ -118,7 +125,7 @@ function rp_apply(PDO $db,string $owner,string $action,array $post): void {
 // Any failure (including a duplicate or invalid link) rolls back every section.
 function rp_save_all(PDO $db,string $owner,array $post): void {
     if(($post['complete']??null)!=='1')throw new InvalidArgumentException('Форма передана не полностью. Повторите сохранение.');
-    foreach(array_keys(rp_defaults()) as $key)if(!is_string($post[$key]??null))throw new InvalidArgumentException('Форма передана не полностью.');
+    foreach(array_keys(rp_defaults()) as $key)if($key!=='age'&&!is_string($post[$key]??null))throw new InvalidArgumentException('Форма передана не полностью.');
     require_once __DIR__.'/reader-network.php';
     $current=rp_load($db,$owner);
     $plans=[];

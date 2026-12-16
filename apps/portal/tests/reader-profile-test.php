@@ -13,10 +13,13 @@ rp_check(rp_csrf('abc','abc')&&!rp_csrf('abc','def')&&!rp_csrf([], 'abc'));
 $draft=['action'=>'save_profile','display_name'=>'Тест','bio'=>'<script>test</script>','bio_visibility'=>'private','facts_visibility'=>'members','residence_name'=>' Москва ','occupation'=>'Столяр','education'=>'','family_status'=>'','age'=>'53'];
 rp_check(rp_draft($draft)['residence_name']==='Москва');
 rp_reject(fn()=>rp_draft(array_replace($draft,['age'=>'121'])));
+rp_check(rp_draft(array_replace($draft,['birth_date'=>'2000-02-29']))['birth_date']==='2000-02-29');
+foreach(['2001-02-29','2020-13-01','2999-01-01','01.01.2000',[]] as $birth)rp_reject(fn()=>rp_draft(array_replace($draft,['birth_date'=>$birth])));
 rp_reject(fn()=>rp_draft(array_replace($draft,['bio_visibility'=>'public'])));
 $p=rp_draft($draft)+['interests'=>[],'resources'=>[]];
 $markup=rp_form($p,'test');
 rp_check(str_contains($markup,'&lt;script&gt;test&lt;/script&gt;')&&!str_contains($markup,'<script>test</script>'));
+rp_check(str_contains($markup,'type="date" name="birth_date"')&&!str_contains($markup,'name="age"'));
 rp_check(substr_count($markup,'<form ')===1&&substr_count($markup,'type="submit"')===1&&str_contains($markup,'name="show_avatar"')&&str_contains($markup,'name="interests[new][label]"'));
 if(in_array('--db-temp',$argv??[],true)){
     $db=db();
@@ -51,12 +54,14 @@ if(in_array('--db-temp',$argv??[],true)){
     rp_check(rd_balance($db,'101')==='0.200000');
     $db->exec("CREATE TEMPORARY TABLE portal_reader_network (telegram_user_id VARCHAR(20) PRIMARY KEY, public_id CHAR(32) NOT NULL UNIQUE,show_avatar TINYINT NOT NULL DEFAULT 0,show_contact TINYINT NOT NULL DEFAULT 0,updated_at DATETIME NOT NULL) ENGINE=InnoDB");
     $old=rp_load($db,'101');$iid=(string)$old['interests'][0]['id'];
-    $all=array_replace($draft,['action'=>'save_all','complete'=>'1','occupation'=>'Новая работа','show_avatar'=>'1','show_contact'=>'1',
+    $all=array_replace($draft,['action'=>'save_all','birth_date'=>'1973-02-28','complete'=>'1','occupation'=>'Новая работа','show_avatar'=>'1','show_contact'=>'1',
         'interests'=>[$iid=>['label'=>'Обновлённый интерес'],'new'=>['label'=>'Ещё интерес']],
         'resources'=>['new'=>['url'=>'https://example.net','visibility'=>'members']]]);
+    unset($all['age']);
     rp_change($db,'101',$all);
     $saved=rp_load($db,'101');
     rp_check($saved['occupation']==='Новая работа'&&count($saved['interests'])===2&&count($saved['resources'])===1&&(int)rn_settings($db,'101')['show_contact']===1);
+    rp_check($saved['birth_date']==='1973-02-28'&&(int)$saved['age']===53);
     $rid=(string)$saved['resources'][0]['id'];$second=(string)$saved['interests'][1]['id'];
     $invalid=array_replace($all,['occupation'=>'Не сохранить','show_contact'=>'0','interests'=>[$iid=>['label'=>'Обновлённый интерес'],$second=>['label'=>'Ещё интерес','delete'=>'1'],'new'=>['label'=>'']],'resources'=>[$rid=>['url'=>'javascript:alert(1)','visibility'=>'members'],'new'=>['url'=>'','visibility'=>'private']]]);
     rp_reject(fn()=>rp_change($db,'101',$invalid));
@@ -65,6 +70,10 @@ if(in_array('--db-temp',$argv??[],true)){
     $invalid['resources'][$rid]['url']='https://example.net/';
     rp_change($db,'101',$invalid);
     rp_check(count(rp_load($db,'101')['interests'])===1&&(int)rn_settings($db,'101')['show_contact']===0);
+    $invalid['birth_date']='';
+    unset($invalid['interests'][$second]);
+    rp_change($db,'101',$invalid);
+    rp_check(rp_load($db,'101')['birth_date']===null&&(int)rp_load($db,'101')['age']===53);
     echo "READER_PROFILE_DB_TEST_OK\n";
 }
 echo "READER_PROFILE_TEST_OK\n";

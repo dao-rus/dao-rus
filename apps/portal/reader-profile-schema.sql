@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS portal_reader_profiles (
  education VARCHAR(255) NULL,
  family_status VARCHAR(100) NULL,
  age TINYINT UNSIGNED NULL,
+ birth_date DATE NULL,
  facts_visibility ENUM('private','members') NOT NULL DEFAULT 'private',
  updated_at DATETIME NOT NULL,
  INDEX idx_reader_residence (residence_key),

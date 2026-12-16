@@ -100,7 +100,7 @@ function rn_settings_form(array $n,string $csrf): string {
     foreach(['show_avatar'=>'Показывать аватар в сети','show_contact'=>'Показывать ссылку на мой Telegram'] as $key=>$label){
         $s.='<label class="rn-check"><input type="checkbox" name="'.$key.'" value="1"'.(!empty($n[$key])?' checked':'').'> '.h($label).'</label>';
     }
-    $s.='<p class="rp-muted">Имя, указанный город и интересы видны вошедшим на портал. Остальные личные сведения — согласно вашим настройкам. Возраст, образование и семейное положение доступны только вам.</p>';
+    $s.='<p class="rp-muted">Имя, указанный город и интересы видны вошедшим на портал. Остальные личные сведения — согласно вашим настройкам. Дата рождения, образование и семейное положение доступны только вам.</p>';
     if(rn_public_id($n['public_id']??null))$s.='<p><a href="'.h(rn_link(['person'=>$n['public_id']])).'">Мой профиль в сети →</a></p>';
     return $s.'</section>';
 }
