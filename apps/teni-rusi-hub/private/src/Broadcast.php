@@ -149,10 +149,44 @@ final class Broadcast
         }catch(\Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
     }
 
-    private static function outcome(PDO $db,array $r,string $status,?int $code=null,?int $message=null,int $delay=0): void
+    /** Keep the provider's diagnostic text, never raw request/response, credentials or message bodies. */
+    public static function errorDetail(array $result): ?string
     {
-        $q=$db->prepare("UPDATE trh_broadcast_deliveries d JOIN trh_broadcast_campaigns c ON c.id=d.campaign_id SET d.status=IF(?='pending' AND c.status='cancelled','cancelled',?),d.error_code=?,d.telegram_message_id=?,d.not_before=? WHERE d.campaign_id=? AND d.telegram_user_id=? AND d.status='processing'");
-        $q->execute([$status,$status,$code,$message,$delay?time()+$delay:0,$r['campaign_id'],$r['telegram_user_id']]);
+        $text=$result['description']??null;
+        if(!is_string($text)||!mb_check_encoding($text,'UTF-8'))return null;
+        $text=preg_replace('/[\p{Cc}\p{Cf}]+/u',' ',$text)??'';
+        $text=preg_replace('~[0-9]{5,}:[A-Za-z0-9_-]{20,}~','[redacted]',$text)??'';
+        $text=trim($text);
+        return $text===''?null:mb_substr($text,0,512);
+    }
+
+    /** Explicit retry of one known rejected delivery, without widening the audience. */
+    public static function retryDelivery(PDO $db,array $c,string $key,string $id,int $expected): void
+    {
+        if(!preg_match('/^[a-f0-9]{32}$/D',$key)||!preg_match('/^[1-9][0-9]{0,15}$/D',$id)||$expected<0)
+            throw new \InvalidArgumentException('Некорректная запись доставки.');
+        $db->beginTransaction();
+        try{
+            $q=$db->prepare('SELECT audience,status FROM trh_broadcast_campaigns WHERE id=? FOR UPDATE');
+            $q->execute([$key]);$campaign=$q->fetch();
+            if(!$campaign||$campaign['status']!=='finished')throw new \InvalidArgumentException('Повтор доступен после завершения оповещения.');
+            $q=$db->prepare('SELECT status,retry_count FROM trh_broadcast_deliveries WHERE campaign_id=? AND telegram_user_id=? FOR UPDATE');
+            $q->execute([$key,$id]);$delivery=$q->fetch();
+            if(!$delivery||!in_array($delivery['status'],['failed','blocked'],true)||(int)$delivery['retry_count']!==$expected)
+                throw new \InvalidArgumentException('Эта доставка уже изменилась или не подлежит повтору.');
+            $allowed=$campaign['audience']==='test'?$id===(string)($c['operator_chat_id']??''):self::members($db,$c,$campaign['audience'],true,$id)!==[];
+            if(!$allowed)throw new \InvalidArgumentException('Получатель больше не входит в исходную аудиторию или отключил оповещения.');
+            $q=$db->prepare("UPDATE trh_broadcast_deliveries SET status='pending',not_before=0,error_code=NULL,error_detail=NULL,retry_count=retry_count+1 WHERE campaign_id=? AND telegram_user_id=?");
+            $q->execute([$key,$id]);
+            $q=$db->prepare("UPDATE trh_broadcast_campaigns SET status='queued' WHERE id=?");$q->execute([$key]);
+            $db->commit();
+        }catch(\Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+    }
+
+    private static function outcome(PDO $db,array $r,string $status,?int $code=null,?int $message=null,int $delay=0,?string $detail=null): void
+    {
+        $q=$db->prepare("UPDATE trh_broadcast_deliveries d JOIN trh_broadcast_campaigns c ON c.id=d.campaign_id SET d.status=IF(?='pending' AND c.status='cancelled','cancelled',?),d.error_code=?,d.error_detail=?,d.telegram_message_id=?,d.not_before=? WHERE d.campaign_id=? AND d.telegram_user_id=? AND d.status='processing'");
+        $q->execute([$status,$status,$code,$detail,$message,$delay?time()+$delay:0,$r['campaign_id'],$r['telegram_user_id']]);
     }
 
     /** At most five deliveries per cron invocation; ambiguous delivery is never resent automatically. */
@@ -179,12 +213,12 @@ final class Broadcast
                 $params=['chat_id'=>$id,'text'=>($r['audience']==='test'?"[Тест оповещения]\n\n":'').$r['body']];
                 if($r['button_url']!==null)$params['reply_markup']=['inline_keyboard'=>[[['text'=>$r['button_label'],'url'=>$r['button_url']]]]];
                 try{$result=$bot->call('sendMessage',$params);}catch(\Throwable $e){$result=['ok'=>false,'error_code'=>0];}
-                $code=(int)($result['error_code']??0);
+                $code=(int)($result['error_code']??0);$detail=self::errorDetail($result);
                 if(!empty($result['ok'])&&is_int($result['result']['message_id']??null))self::outcome($db,$r,'sent',null,$result['result']['message_id']);
-                elseif($code===429){self::outcome($db,$r,'pending',429,null,max(30,min(86400,(int)($result['parameters']['retry_after']??60))));break;}
-                elseif($code===403)self::outcome($db,$r,'blocked',$code);
-                elseif($code>=400&&$code<500)self::outcome($db,$r,'failed',$code);
-                else self::outcome($db,$r,'unknown',$code);
+                elseif($code===429){self::outcome($db,$r,'pending',429,null,max(30,min(86400,(int)($result['parameters']['retry_after']??60))),$detail);break;}
+                elseif($code===403)self::outcome($db,$r,'blocked',$code,null,0,$detail);
+                elseif($code>=400&&$code<500)self::outcome($db,$r,'failed',$code,null,0,$detail);
+                else self::outcome($db,$r,'unknown',$code,null,0,$detail);
             }
             $db->exec("UPDATE trh_broadcast_campaigns c SET status='finished' WHERE c.status='queued' AND NOT EXISTS (SELECT 1 FROM trh_broadcast_deliveries d WHERE d.campaign_id=c.id AND d.status IN ('pending','processing'))");
         }finally{$db->query("SELECT RELEASE_LOCK('trh_broadcast_worker_v1')");}

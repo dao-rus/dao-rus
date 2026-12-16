@@ -12,6 +12,8 @@ foreach (['roster','broadcast'] as $name) {
     foreach(array_filter(array_map('trim',explode(';',$sql))) as $stmt)$db->exec($stmt);
 }
 $db->exec("CREATE TEMPORARY TABLE trh_people (hub_id VARCHAR(64) NOT NULL, telegram_user_id VARCHAR(20) NOT NULL, first_name VARCHAR(255) NOT NULL DEFAULT '',last_name VARCHAR(255) NULL, username VARCHAR(64) NULL, updated_at BIGINT UNSIGNED NOT NULL, private_contact_at BIGINT UNSIGNED NULL, PRIMARY KEY(hub_id,telegram_user_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+$db->exec('ALTER TABLE trh_broadcast_deliveries ADD COLUMN error_detail VARCHAR(512) NULL');
+$db->exec('ALTER TABLE trh_broadcast_deliveries ADD COLUMN retry_count INT UNSIGNED NOT NULL DEFAULT 0');
 function eq($a,$b):void{if($a!==$b)throw new RuntimeException('Assertion failed: '.json_encode([$a,$b]));}
 final class FakeBroadcastBot implements Bot{
     public array $calls=[];public array $results=[];
@@ -81,4 +83,16 @@ eq($db->query("SELECT status FROM trh_broadcast_deliveries WHERE campaign_id='$z
 $db->exec("UPDATE trh_roster_membership SET is_member=0 WHERE telegram_user_id='201'");
 eq(Broadcast::members($db,$c,'zero'),['201']);
 $sub(201,'/unsubscribe',51);eq(Broadcast::counts($db,$c,'zero'),['members'=>2,'subscribed'=>0]);
+$err=str_repeat('f',32);Broadcast::enqueue($db,$c,$d,$err);
+$bot->results=[['ok'=>false,'error_code'=>400,'description'=>'Bad Request: chat not found']];
+Broadcast::tick($db,$bot,$c,5,12*3600-10800);
+$q=$db->prepare("SELECT status,error_detail,retry_count FROM trh_broadcast_deliveries WHERE campaign_id=? AND telegram_user_id='102'");$q->execute([$err]);$r=$q->fetch();
+eq($r['status'],'failed');eq($r['error_detail'],'Bad Request: chat not found');
+Broadcast::retryDelivery($db,$c,$err,'102',0);
+$caught=false;try{Broadcast::retryDelivery($db,$c,$err,'102',0);}catch(InvalidArgumentException $e){$caught=true;}eq($caught,true);
+$bot->calls=[];Broadcast::tick($db,$bot,$c,5,12*3600-10800);
+eq(count($bot->calls),1);eq($bot->calls[0][1]['chat_id'],'102');
+$q->execute([$err]);$r=$q->fetch();eq($r['status'],'sent');eq((int)$r['retry_count'],1);eq($r['error_detail'],null);
+$caught=false;try{Broadcast::retryDelivery($db,$c,$err,'102',1);}catch(InvalidArgumentException $e){$caught=true;}eq($caught,true);
+$caught=false;try{Broadcast::retryDelivery($db,$c,$test,'999',0);}catch(InvalidArgumentException $e){$caught=true;}eq($caught,true);
 echo "Broadcast and group-zero DB tests: OK (fake bot; no live messages)\n";

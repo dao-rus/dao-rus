@@ -300,6 +300,8 @@ CREATE TABLE IF NOT EXISTS trh_broadcast_deliveries (
     not_before BIGINT UNSIGNED NOT NULL DEFAULT 0,
     attempted_at BIGINT UNSIGNED NULL,
     error_code INT NULL,
+    error_detail VARCHAR(512) NULL,
+    retry_count INT UNSIGNED NOT NULL DEFAULT 0,
     telegram_message_id BIGINT NULL,
     PRIMARY KEY (campaign_id,telegram_user_id),
     INDEX trh_broadcast_due (status,not_before)
