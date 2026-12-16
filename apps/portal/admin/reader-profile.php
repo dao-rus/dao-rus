@@ -67,42 +67,95 @@ function rp_change(PDO $db,string $owner,array $post): void {
     try{
         $q=$db->prepare('SELECT telegram_user_id FROM portal_readers WHERE telegram_user_id=? FOR UPDATE');$q->execute([$owner]);
         if(!$q->fetchColumn())throw new InvalidArgumentException('Учётная запись не найдена.');
-        if($action==='save_profile'){
-            $d=rp_draft($post);$key=$d['residence_name']===null?null:rp_key($d['residence_name']);
-            $q=$db->prepare('INSERT INTO portal_reader_profiles(telegram_user_id,display_name,bio,bio_visibility,residence_name,residence_key,occupation,education,family_status,age,facts_visibility,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE display_name=VALUES(display_name),bio=VALUES(bio),bio_visibility=VALUES(bio_visibility),residence_name=VALUES(residence_name),residence_key=VALUES(residence_key),occupation=VALUES(occupation),education=VALUES(education),family_status=VALUES(family_status),age=VALUES(age),facts_visibility=VALUES(facts_visibility),updated_at=UTC_TIMESTAMP()');
-            $q->execute([$owner,$d['display_name'],$d['bio'],$d['bio_visibility'],$d['residence_name'],$key,$d['occupation'],$d['education'],$d['family_status'],$d['age'],$d['facts_visibility']]);
-            if($d['residence_name']!==null)rd_credit($db,$owner,'residence_first_filled');
-        }elseif(in_array($action,['add_interest','edit_interest','delete_interest','add_resource','edit_resource','delete_resource'],true)){
-            $interest=str_ends_with($action,'_interest');$table=$interest?'portal_reader_interests':'portal_reader_resources';
-            $editing=str_starts_with($action,'edit_');$deleting=str_starts_with($action,'delete_');
-            if($editing||$deleting){
-                $item=$post['item_id']??null;
-                if(!is_string($item)||!preg_match('/^[1-9][0-9]{0,18}$/D',$item))throw new InvalidArgumentException('Запись не найдена.');
-                $q=$db->prepare("SELECT id FROM $table WHERE id=? AND telegram_user_id=?");$q->execute([$item,$owner]);
-                if(!$q->fetchColumn())throw new InvalidArgumentException('Запись не найдена.');
-            }
-            if($deleting){
-                $q=$db->prepare("DELETE FROM $table WHERE id=? AND telegram_user_id=?");$q->execute([$item,$owner]);
-            }else{
-                $value=$interest?rp_text($post['label']??null,80):rp_url($post['url']??null);
-                if($value==='')throw new InvalidArgumentException('Заполните поле.');
-                $key=$interest?rp_key($value):hash('sha256',$value);$vis=$interest?'members':rp_visibility($post['visibility']??null);
-                $field=$interest?'label':'url';$keyField=$interest?'normalized_label':'url_hash';
-                if($editing){
-                    $q=$db->prepare("UPDATE $table SET $field=?,$keyField=?,visibility=? WHERE id=? AND telegram_user_id=?");$q->execute([$value,$key,$vis,$item,$owner]);
-                }else{
-                    $q=$db->prepare("SELECT COUNT(*) FROM $table WHERE telegram_user_id=?");$q->execute([$owner]);
-                    if((int)$q->fetchColumn()>=100)throw new InvalidArgumentException('Достигнут лимит в 100 записей.');
-                    $q=$db->prepare("INSERT INTO $table(telegram_user_id,$field,$keyField,visibility,created_at) VALUES (?,?,?,?,UTC_TIMESTAMP())");$q->execute([$owner,$value,$key,$vis]);
-                    if($interest)rd_credit($db,$owner,'interest_first_added');
-                }
-            }
-        }else throw new InvalidArgumentException('Неизвестное действие.');
-        ra_event($db,$owner,$action);
+        if($action==='save_all'){
+            rp_save_all($db,$owner,$post);
+        }else rp_apply($db,$owner,$action,$post);
+        ra_event($db,$owner,$action==='save_all'?'save_profile':$action);
         $db->commit();
     }catch(Throwable $e){
         if($db->inTransaction())$db->rollBack();
         if($e instanceof PDOException&&(int)($e->errorInfo[1]??0)===1062)throw new InvalidArgumentException('Такая запись уже существует.');
         throw $e;
+    }
+}
+
+// Called only inside the account's existing locked transaction.
+function rp_apply(PDO $db,string $owner,string $action,array $post): void {
+    if($action==='save_profile'){
+        $d=rp_draft($post);$key=$d['residence_name']===null?null:rp_key($d['residence_name']);
+        $q=$db->prepare('INSERT INTO portal_reader_profiles(telegram_user_id,display_name,bio,bio_visibility,residence_name,residence_key,occupation,education,family_status,age,facts_visibility,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE display_name=VALUES(display_name),bio=VALUES(bio),bio_visibility=VALUES(bio_visibility),residence_name=VALUES(residence_name),residence_key=VALUES(residence_key),occupation=VALUES(occupation),education=VALUES(education),family_status=VALUES(family_status),age=VALUES(age),facts_visibility=VALUES(facts_visibility),updated_at=UTC_TIMESTAMP()');
+        $q->execute([$owner,$d['display_name'],$d['bio'],$d['bio_visibility'],$d['residence_name'],$key,$d['occupation'],$d['education'],$d['family_status'],$d['age'],$d['facts_visibility']]);
+        if($d['residence_name']!==null)rd_credit($db,$owner,'residence_first_filled');
+    }elseif(in_array($action,['add_interest','edit_interest','delete_interest','add_resource','edit_resource','delete_resource'],true)){
+        $interest=str_ends_with($action,'_interest');$table=$interest?'portal_reader_interests':'portal_reader_resources';
+        $editing=str_starts_with($action,'edit_');$deleting=str_starts_with($action,'delete_');
+        if($editing||$deleting){
+            $item=$post['item_id']??null;
+            if(!is_string($item)||!preg_match('/^[1-9][0-9]{0,18}$/D',$item))throw new InvalidArgumentException('Запись не найдена.');
+            $q=$db->prepare("SELECT id FROM $table WHERE id=? AND telegram_user_id=?");$q->execute([$item,$owner]);
+            if(!$q->fetchColumn())throw new InvalidArgumentException('Запись не найдена.');
+        }
+        if($deleting){
+            $q=$db->prepare("DELETE FROM $table WHERE id=? AND telegram_user_id=?");$q->execute([$item,$owner]);
+        }else{
+            $value=$interest?rp_text($post['label']??null,80):rp_url($post['url']??null);
+            if($value==='')throw new InvalidArgumentException('Заполните поле.');
+            $key=$interest?rp_key($value):hash('sha256',$value);$vis=$interest?'members':rp_visibility($post['visibility']??null);
+            $field=$interest?'label':'url';$keyField=$interest?'normalized_label':'url_hash';
+            if($editing){
+                $q=$db->prepare("UPDATE $table SET $field=?,$keyField=?,visibility=? WHERE id=? AND telegram_user_id=?");$q->execute([$value,$key,$vis,$item,$owner]);
+            }else{
+                $q=$db->prepare("SELECT COUNT(*) FROM $table WHERE telegram_user_id=?");$q->execute([$owner]);
+                if((int)$q->fetchColumn()>=100)throw new InvalidArgumentException('Достигнут лимит в 100 записей.');
+                $q=$db->prepare("INSERT INTO $table(telegram_user_id,$field,$keyField,visibility,created_at) VALUES (?,?,?,?,UTC_TIMESTAMP())");$q->execute([$owner,$value,$key,$vis]);
+                if($interest)rd_credit($db,$owner,'interest_first_added');
+            }
+        }
+    }else throw new InvalidArgumentException('Неизвестное действие.');
+}
+
+// Validate the complete submitted form and reconcile only the owner's records.
+// Any failure (including a duplicate or invalid link) rolls back every section.
+function rp_save_all(PDO $db,string $owner,array $post): void {
+    if(($post['complete']??null)!=='1')throw new InvalidArgumentException('Форма передана не полностью. Повторите сохранение.');
+    foreach(array_keys(rp_defaults()) as $key)if(!is_string($post[$key]??null))throw new InvalidArgumentException('Форма передана не полностью.');
+    require_once __DIR__.'/reader-network.php';
+    $current=rp_load($db,$owner);
+    $plans=[];
+    foreach(['interest'=>'interests','resource'=>'resources'] as $type=>$group){
+        $rows=$post[$group]??null;
+        if(!is_array($rows)||!isset($rows['new'])||count($rows)>101)throw new InvalidArgumentException('Некорректный список записей.');
+        $old=[];
+        foreach($current[$group] as $item)$old[(string)$item['id']]=$item;
+        $submitted=$rows;unset($submitted['new']);
+        if(array_diff_key($old,$submitted)||array_diff_key($submitted,$old))throw new InvalidArgumentException('Список изменился. Проверьте записи и сохраните снова.');
+        $field=$type==='interest'?'label':'url';
+        $seen=[];$remove=[];$change=[];$add=[];
+        foreach($rows as $id=>$row){
+            if(!is_array($row)||!is_string($row[$field]??null))throw new InvalidArgumentException('Некорректная запись.');
+            $id=(string)$id;
+            $delete=$row['delete']??'0';
+            if(!is_string($delete)||!in_array($delete,['0','1'],true))throw new InvalidArgumentException('Некорректная запись.');
+            if($id!=='new'&&$delete==='1'){$remove[]=['item_id'=>$id];continue;}
+            if($id==='new'&&trim($row[$field])==='')continue;
+            $value=$type==='interest'?rp_text($row[$field],80):rp_url($row[$field]);
+            if($value==='')throw new InvalidArgumentException('Заполните запись или отметьте её для удаления.');
+            $vis=$type==='interest'?'members':rp_visibility($row['visibility']??null);
+            $key=$type==='interest'?rp_key($value):hash('sha256',$value);
+            if(isset($seen[$key]))throw new InvalidArgumentException('Такая запись уже существует.');
+            $seen[$key]=true;
+            $entry=[$field=>$value,'visibility'=>$vis,'item_id'=>$id];
+            if($id==='new')$add[]=$entry;
+            elseif($old[$id][$field]!==$value||$old[$id]['visibility']!==$vis)$change[]=$entry;
+        }
+        if(count($seen)>100)throw new InvalidArgumentException('Достигнут лимит в 100 записей.');
+        $plans[$type]=[$remove,$change,$add];
+    }
+    rp_apply($db,$owner,'save_profile',$post);
+    rn_save($db,$owner,$post);
+    foreach($plans as $type=>[$remove,$change,$add]){
+        foreach($remove as $row)rp_apply($db,$owner,'delete_'.$type,$row);
+        foreach($change as $row)rp_apply($db,$owner,'edit_'.$type,$row);
+        foreach($add as $row)rp_apply($db,$owner,'add_'.$type,$row);
     }
 }

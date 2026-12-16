@@ -50,9 +50,8 @@ try {
     $html.=rk_self_ui($db,$a['id'],$csrf);
     $html.=rc_self_ui($a['id']);
     $html.=rd_self_ui($db,$a['id']);
-    $html.=rn_settings_form($n,$csrf);
     if(!empty($p['residence_name']))$html.='<p><strong>Моя сота:</strong> <a href="'.h(rn_link(['city'=>$p['residence_name']])).'">'.h($p['residence_name']).'</a></p>';
-    $html.=rp_form($p,$csrf,$draft);
+    $html.=rp_form($p,$csrf,$draft,$n);
     $html.=rs_matrix(rs_own($db,$a['id']));
     $html.=ra_self_ui($db,$a['id']);
     $html.='<form method="post" action="/auth/logout.php"><input type="hidden" name="csrf" value="'.h($csrf).'"><button type="submit" class="rp-secondary">Выйти</button></form>';

@@ -3,6 +3,7 @@ declare(strict_types=1);
 require __DIR__.'/../admin/lib.php';
 require __DIR__.'/../admin/reader-profile.php';
 require __DIR__.'/../admin/reader-profile-ui.php';
+require_once __DIR__.'/../admin/reader-network.php';
 function rp_check(bool $v):void{if(!$v)throw new RuntimeException('Profile test failed');}
 function rp_reject(callable $f):void{try{$f();}catch(InvalidArgumentException){return;}throw new RuntimeException('Expected validation failure');}
 rp_check(rp_key(rp_text('  Нижний   Новгород ',200))==='нижний новгород');
@@ -16,6 +17,7 @@ rp_reject(fn()=>rp_draft(array_replace($draft,['bio_visibility'=>'public'])));
 $p=rp_draft($draft)+['interests'=>[],'resources'=>[]];
 $markup=rp_form($p,'test');
 rp_check(str_contains($markup,'&lt;script&gt;test&lt;/script&gt;')&&!str_contains($markup,'<script>test</script>'));
+rp_check(substr_count($markup,'<form ')===1&&substr_count($markup,'type="submit"')===1&&str_contains($markup,'name="show_avatar"')&&str_contains($markup,'name="interests[new][label]"'));
 if(in_array('--db-temp',$argv??[],true)){
     $db=db();
     require __DIR__.'/reader-economy-fixture.php';economy_temp_fixture($db);
@@ -47,6 +49,22 @@ if(in_array('--db-temp',$argv??[],true)){
     rp_check(rd_balance($db,'101')==='0.200000');
     rp_change($db,'101',['action'=>'add_interest','label'=>'Новый интерес','visibility'=>'private']);
     rp_check(rd_balance($db,'101')==='0.200000');
+    $db->exec("CREATE TEMPORARY TABLE portal_reader_network (telegram_user_id VARCHAR(20) PRIMARY KEY, public_id CHAR(32) NOT NULL UNIQUE,show_avatar TINYINT NOT NULL DEFAULT 0,show_contact TINYINT NOT NULL DEFAULT 0,updated_at DATETIME NOT NULL) ENGINE=InnoDB");
+    $old=rp_load($db,'101');$iid=(string)$old['interests'][0]['id'];
+    $all=array_replace($draft,['action'=>'save_all','complete'=>'1','occupation'=>'Новая работа','show_avatar'=>'1','show_contact'=>'1',
+        'interests'=>[$iid=>['label'=>'Обновлённый интерес'],'new'=>['label'=>'Ещё интерес']],
+        'resources'=>['new'=>['url'=>'https://example.net','visibility'=>'members']]]);
+    rp_change($db,'101',$all);
+    $saved=rp_load($db,'101');
+    rp_check($saved['occupation']==='Новая работа'&&count($saved['interests'])===2&&count($saved['resources'])===1&&(int)rn_settings($db,'101')['show_contact']===1);
+    $rid=(string)$saved['resources'][0]['id'];$second=(string)$saved['interests'][1]['id'];
+    $invalid=array_replace($all,['occupation'=>'Не сохранить','show_contact'=>'0','interests'=>[$iid=>['label'=>'Обновлённый интерес'],$second=>['label'=>'Ещё интерес','delete'=>'1'],'new'=>['label'=>'']],'resources'=>[$rid=>['url'=>'javascript:alert(1)','visibility'=>'members'],'new'=>['url'=>'','visibility'=>'private']]]);
+    rp_reject(fn()=>rp_change($db,'101',$invalid));
+    rp_check(rp_load($db,'101')===$saved&&(int)rn_settings($db,'101')['show_contact']===1);
+    rp_reject(fn()=>rp_change($db,'102',$all));
+    $invalid['resources'][$rid]['url']='https://example.net/';
+    rp_change($db,'101',$invalid);
+    rp_check(count(rp_load($db,'101')['interests'])===1&&(int)rn_settings($db,'101')['show_contact']===0);
     echo "READER_PROFILE_DB_TEST_OK\n";
 }
 echo "READER_PROFILE_TEST_OK\n";

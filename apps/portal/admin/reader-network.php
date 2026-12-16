@@ -96,11 +96,11 @@ function rn_photo(string $name,?string $src=null): string {
     return $src!==null?'<img class="reader-profile-avatar" src="'.h($src).'" width="96" height="96" alt="">':'<span class="reader-profile-avatar rp-initials" aria-hidden="true">'.h(rn_initials($name)).'</span>';
 }
 function rn_settings_form(array $n,string $csrf): string {
-    $s='<section class="rp-section"><h2>Видимость в сети</h2><form method="post" action="/auth/profile.php">'.rp_hidden($csrf,'network_settings');
+    $s='<section class="rp-section"><h2>Видимость в сети</h2>';
     foreach(['show_avatar'=>'Показывать аватар в сети','show_contact'=>'Показывать ссылку на мой Telegram'] as $key=>$label){
         $s.='<label class="rn-check"><input type="checkbox" name="'.$key.'" value="1"'.(!empty($n[$key])?' checked':'').'> '.h($label).'</label>';
     }
-    $s.='<p class="rp-muted">Имя, указанный город и интересы видны вошедшим на портал. Остальные личные сведения — согласно вашим настройкам. Возраст, образование и семейное положение доступны только вам.</p><button type="submit">Сохранить видимость</button></form>';
+    $s.='<p class="rp-muted">Имя, указанный город и интересы видны вошедшим на портал. Остальные личные сведения — согласно вашим настройкам. Возраст, образование и семейное положение доступны только вам.</p>';
     if(rn_public_id($n['public_id']??null))$s.='<p><a href="'.h(rn_link(['person'=>$n['public_id']])).'">Мой профиль в сети →</a></p>';
     return $s.'</section>';
 }
