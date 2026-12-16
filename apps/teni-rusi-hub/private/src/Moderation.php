@@ -99,6 +99,11 @@ final class Moderation
         }catch(\Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
     }
 
+    public static function addressedWarning(string $warning,mixed $username): string
+    {
+        return Community::addressed($warning,$username);
+    }
+
     public static function handle(PDO $db,Bot $bot,array $c,array $update,int $now): void
     {
         $m=$update['message']??null;
@@ -113,7 +118,7 @@ final class Moderation
         $chat=(string)$m['chat']['id'];
         $warning=self::claim($db,$chat,$mid,$now,self::warningList($settings['warnings']));
         if($warning===null)return;
-        $params=['chat_id'=>$chat,'text'=>$warning,'disable_notification'=>true,'reply_parameters'=>['message_id'=>$mid,'allow_sending_without_reply'=>false]];
+        $params=['chat_id'=>$chat,'text'=>self::addressedWarning($warning,$m['from']['username']??null),'disable_notification'=>true,'reply_parameters'=>['message_id'=>$mid,'allow_sending_without_reply'=>false]];
         if(!empty($m['is_topic_message'])&&is_int($m['message_thread_id']??null)&&$m['message_thread_id']>1)$params['message_thread_id']=$m['message_thread_id'];
         // No retries: a timeout can mean the warning was already delivered.
         $result=$bot->call('sendMessage',$params);

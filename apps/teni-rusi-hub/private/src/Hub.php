@@ -542,8 +542,8 @@ final class Hub
         }
         return [
             'chat_id' => $r['offer_target'],
-            'text' => $prefix . $this->config['title'] . "\n\n" . self::CODE .
-                "\n\nЭто правила общения в хабе. Согласие не означает вступления в ДАО Русь.\n\n" . Broadcast::ADMISSION_NOTICE . "\n\nВы принимаете эти условия?\n\nЕсли кнопка не отвечает, подождите несколько минут: возможны задержки из-за перебоев в доступе к Telegram",
+            'text' => $this->community->addressedTo($r['telegram_user_id'],$prefix . $this->config['title'] . "\n\n" . self::CODE .
+                "\n\nЭто правила общения в хабе. Согласие не означает вступления в ДАО Русь.\n\n" . Broadcast::ADMISSION_NOTICE . "\n\nВы принимаете эти условия?\n\nЕсли кнопка не отвечает, подождите несколько минут: возможны задержки из-за перебоев в доступе к Telegram"),
             'reply_markup' => ['inline_keyboard' => [[
                 ['text' => 'Принимаю', 'callback_data' => 'trh:a2:' . $r['id']],
                 ['text' => 'Не принимаю', 'callback_data' => 'trh:r:' . $r['id']],

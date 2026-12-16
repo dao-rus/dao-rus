@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require __DIR__.'/../private/src/Community.php';
 require __DIR__.'/../private/src/Moderation.php';
 use TeniRusi\Moderation;
 function eq($a,$b):void{if($a!==$b)throw new RuntimeException('Moderation assertion failed');}
@@ -14,4 +15,6 @@ eq(Moderation::matches('бляди','бляд*'),true);
 eq(Moderation::matches('блядь',''),false);
 eq(count(Moderation::warningList(Moderation::WARNINGS)),7);
 foreach(['.*','хуй|мат','*хуй','бля**'] as $bad){$caught=false;try{Moderation::pattern($bad);}catch(InvalidArgumentException $e){$caught=true;}eq($caught,true);}
+eq(Moderation::addressedWarning('Давайте обойдёмся без мата.','test_user'),'@test_user — Давайте обойдёмся без мата.');
+foreach([null,'','bad name','@wrong','<script>',[]] as $u)eq(Moderation::addressedWarning('Напоминание.',$u),'Напоминание.');
 echo "Moderation lexical tests: OK\n";

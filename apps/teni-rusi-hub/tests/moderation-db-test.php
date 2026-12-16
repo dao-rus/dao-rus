@@ -24,7 +24,7 @@ $send(1,$hub,'Страхуйте друг друга');eq(count($bot->calls),0);
 $send(2,$hub,'Блядь! Пиздец!');$send(2,$hub,'Блядь! Пиздец!');eq(count($bot->calls),1);
 $warnings=Moderation::warningList(Moderation::WARNINGS);
 eq($bot->calls[0],['sendMessage',['chat_id'=>(string)$hub,'text'=>$warnings[0],'disable_notification'=>true,'reply_parameters'=>['message_id'=>2,'allow_sending_without_reply'=>false]]]);
-$send(3,$dao,'Нахуй',['is_topic_message'=>true,'message_thread_id'=>42]);eq($bot->calls[1][1]['text'],$warnings[0]);eq($bot->calls[1][1]['message_thread_id'],42);
+$send(3,$dao,'Нахуй',['from'=>['id'=>100,'is_bot'=>false,'username'=>'test_user'],'is_topic_message'=>true,'message_thread_id'=>42]);eq($bot->calls[1][1]['text'],'@test_user — '.$warnings[0]);eq($bot->calls[1][1]['message_thread_id'],42);
 for($i=0;$i<7;$i++)$send(4+$i,$hub,'Пиздец');
 eq(array_column(array_column(array_slice($bot->calls,2),1),'text'),array_merge(array_slice($warnings,1),[$warnings[0]]));
 $before=count($bot->calls);

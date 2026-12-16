@@ -83,6 +83,18 @@ final class Community
             [$this->hub(), (string)$u['id'], $first, $last, $username, $this->now()]);
     }
 
+    /** A mention addresses only the intended recipient, never an anonymous counterpart. */
+    public static function addressed(string $text, mixed $username): string
+    {
+        return is_string($username)&&preg_match('/^[A-Za-z0-9_]{1,64}$/D',$username)===1
+            ? '@'.$username." — ".$text : $text;
+    }
+
+    public function addressedTo(string $userId,string $text): string
+    {
+        return self::addressed($text,$this->person($userId)['username']??null);
+    }
+
     public function person(string $userId): ?array
     {
         $p = $this->query('SELECT first_name,last_name,username FROM trh_people WHERE hub_id=? AND telegram_user_id=?', [$this->hub(), $userId])->fetch();

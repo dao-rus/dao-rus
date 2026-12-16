@@ -188,7 +188,7 @@ final class Network
             return;
         }
         if ($this->syncDao($chat)) { $this->menu($chat); return; }
-        $this->send($chat, "Вы в Приёмной ДАО Русь. ДАО — сообщество людей, которые находят друг друга по делам и интересам.\n\nВступая, вы принимаете правила — Кодекс:\n" . Hub::CODE . "\n\n" . Broadcast::ADMISSION_NOTICE . "\n\nИмя и контакты не раскрываются, пока оба не согласятся на знакомство.",
+        $this->send($chat, $this->community->addressedTo($chat,"Вы в Приёмной ДАО Русь. ДАО — сообщество людей, которые находят друг друга по делам и интересам.\n\nВступая, вы принимаете правила — Кодекс:\n" . Hub::CODE . "\n\n" . Broadcast::ADMISSION_NOTICE . "\n\nИмя и контакты не раскрываются, пока оба не согласятся на знакомство."),
             self::buttons([[self::b('Вступить в ДАО', 'trh:n:join2'), self::b('Не сейчас', 'trh:n:later')]]));
     }
 
@@ -714,8 +714,8 @@ final class Network
             if ((int)($this->net($owner)['notify'] ?? 1) === 0 || $this->used($owner, 'match') >= self::MATCH_NOTIFY_MAX) continue;
             $notified[$owner] = true;
             $this->bump($owner, 'match');
-            $this->send($owner, 'Появилась запись, похожая на вашу («' . mb_substr($r['body'], 0, 80) . "»):\n" . self::line($entry) .
-                "\n\nПознакомиться? Имена откроются, только если согласитесь оба.",
+            $this->send($owner, $this->community->addressedTo($owner,'Появилась запись, похожая на вашу («' . mb_substr($r['body'], 0, 80) . "»):\n" . self::line($entry) .
+                "\n\nПознакомиться? Имена откроются, только если согласитесь оба."),
                 self::buttons([[self::b('Познакомиться', 'trh:n:req:' . $entry['id'])], [self::b('Не присылать совпадения', 'trh:n:notify')]]));
         }
     }
@@ -980,7 +980,7 @@ final class Network
             [$this->hub(), $this->now(), $this->now() + self::WARN_BEFORE])->fetchAll();
         foreach ($ending as $s) {
             $this->query('UPDATE trh_signals SET warned_at=? WHERE id=?', [$this->now(), $s['id']]);
-            $this->send($s['telegram_user_id'], 'Ваша запись погаснет ' . Community::date((int)$s['expires_at']) . ":\n" . self::line($s) . "\n\nПродлить?",
+            $this->send($s['telegram_user_id'], $this->community->addressedTo($s['telegram_user_id'],'Ваша запись погаснет ' . Community::date((int)$s['expires_at']) . ":\n" . self::line($s) . "\n\nПродлить?"),
                 self::buttons([[self::b('Продлить', 'trh:n:ren:' . $s['id']), self::b('Снять', 'trh:n:del:' . $s['id'])]]));
         }
         $rows = $this->query("SELECT * FROM trh_links WHERE hub_id=? AND status='connected' AND connected_at<=? AND (asked_from=0 OR asked_to=0) ORDER BY connected_at LIMIT 20",
@@ -990,8 +990,8 @@ final class Network
                 if ((int)$l[$col] !== 0) continue;
                 $this->query("UPDATE trh_links SET $col=1 WHERE id=?", [$l['id']]);
                 $p = $this->community->person($other);
-                $this->send($who, 'Неделю назад вы познакомились с ' . trim(($p['first_name'] ?? 'собеседником') . ' ' . ($p['last_name'] ?? '')) .
-                    ". Как прошло общение?\n\nОтзыв касается только поведения в общении, не взглядов человека.",
+                $this->send($who, $this->community->addressedTo($who,'Неделю назад вы познакомились с ' . trim(($p['first_name'] ?? 'собеседником') . ' ' . ($p['last_name'] ?? '')) .
+                    ". Как прошло общение?\n\nОтзыв касается только поведения в общении, не взглядов человека."),
                     self::buttons([[self::b('Полезно', 'trh:n:rv:' . $l['id'] . ':u'), self::b('Нейтрально', 'trh:n:rv:' . $l['id'] . ':n')],
                         [self::b('Нарушил Кодекс', 'trh:n:rv:' . $l['id'] . ':x')]]));
             }
