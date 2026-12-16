@@ -45,7 +45,7 @@ function broadcast_admin(): void
         echo '</select></label><label>Текст<textarea name="body" rows="8" maxlength="3800" required>'.h($values['body']).'</textarea></label><label>Название кнопки (необязательно)<input name="button_label" maxlength="64" value="'.h($values['button_label']).'"></label><label>HTTPS-ссылка кнопки<input name="button_url" type="url" maxlength="1000" value="'.h($values['button_url']).'"></label><button name="action" value="mail-preview">Предпросмотр</button></form>';
         if($preview!==null){
             $key=$_SESSION['mail_preview']['key'];
-            echo '<div class="panel"><h2>Предпросмотр</h2><p>'.h($labels[$preview['audience']]).': '.$counts['subscribed'].' разрешили из '.$counts['members'].' человек.</p><p>'.nl2br(h($preview['body'])).'</p><p>Отказаться от необязательных оповещений: /unsubscribe</p>';
+            echo '<div class="panel"><h2>Предпросмотр</h2><p>'.h($labels[$preview['audience']]).': '.$counts['subscribed'].' разрешили из '.$counts['members'].' человек.</p><p>'.nl2br(h($preview['body'])).'</p>';
             if($preview['button_url']!==null)echo '<p><a href="'.h($preview['button_url']).'" target="_blank" rel="noopener noreferrer">'.h($preview['button_label']).'</a></p>';
             echo '<form method="post"><input type="hidden" name="csrf" value="'.h(csrf()).'"><input type="hidden" name="key" value="'.h($key).'"><button name="action" value="mail-test">Тест Хранителю</button> <button name="action" value="mail-launch"'.($counts['subscribed']===0?' disabled':'').'>Отправить оповещение</button></form><p>Отправляется сохранённый предпросмотр. Для изменения текста или аудитории создайте новый предпросмотр. Состав получателей проверяется ещё раз при отправке.</p></div>';
         }

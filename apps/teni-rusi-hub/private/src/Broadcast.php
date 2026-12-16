@@ -176,7 +176,7 @@ final class Broadcast
                     self::outcome($db,$r,'skipped');continue;
                 }
                 if($r['audience']==='test'&&$id!==(string)($c['operator_chat_id']??'')){self::outcome($db,$r,'skipped');continue;}
-                $params=['chat_id'=>$id,'text'=>($r['audience']==='test'?"[Тест оповещения]\n\n":'').$r['body']."\n\nОтказаться от необязательных оповещений: /unsubscribe"];
+                $params=['chat_id'=>$id,'text'=>($r['audience']==='test'?"[Тест оповещения]\n\n":'').$r['body']];
                 if($r['button_url']!==null)$params['reply_markup']=['inline_keyboard'=>[[['text'=>$r['button_label'],'url'=>$r['button_url']]]]];
                 try{$result=$bot->call('sendMessage',$params);}catch(\Throwable $e){$result=['ok'=>false,'error_code'=>0];}
                 $code=(int)($result['error_code']??0);

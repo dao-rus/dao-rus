@@ -48,6 +48,7 @@ eq((int)$db->query('SELECT COUNT(*) FROM trh_broadcast_deliveries')->fetchColumn
 $sub(101,'/unsubscribe',7);$bot->calls=[];
 Broadcast::tick($db,$bot,$c,5,12*3600-10800);
 eq(count($bot->calls),1);eq($bot->calls[0][1]['chat_id'],'102');
+eq($bot->calls[0][1]['text'],$d['body']);
 eq($db->query("SELECT status FROM trh_broadcast_deliveries WHERE telegram_user_id='101'")->fetchColumn(),'skipped');
 eq($db->query("SELECT status FROM trh_broadcast_deliveries WHERE telegram_user_id='102'")->fetchColumn(),'sent');
 $test=str_repeat('b',32);Broadcast::enqueue($db,$c,$d,$test,true);$bot->results=[['ok'=>false,'error_code'=>0]];Broadcast::tick($db,$bot,$c,5,12*3600-10800);
