@@ -76,6 +76,25 @@ if(in_array('--db-temp',$argv??[],true)){
     $db->exec("UPDATE portal_reader_profiles SET residence_name='Tver',residence_key='tver' WHERE telegram_user_id='103'");
     rn_check(rn_own_group($db,'103',['city'=>'Москва'])===null&&rn_own_group($db,'103',['city'=>'Tver'])!==null);
     rn_check(count(rn_groups($db,true,'103'))===2&&count(rn_groups($db,true,'104'))===2);
+    // A bot-first profile may already have a city but no public ID (historical bug).
+    $db->exec("INSERT INTO portal_readers VALUES ('105','Bot reader','private_tg')");
+    rp_change($db,'105',['action'=>'save_profile','display_name'=>'','bio'=>'','bio_visibility'=>'private','facts_visibility'=>'private','residence_name'=>'Тула','occupation'=>'','education'=>'','family_status'=>'','age'=>'']);
+    rn_check(rn_list($db,['city'=>'Тула'])===[]);
+    rn_check(rn_repair_city_ids($db)===1);
+    $rows=rn_list($db,['city'=>'тула']);
+    rn_check(count($rows)===1&&$rows[0]['name']==='Bot reader'&&$rows[0]['username']===null);
+    $botPublic=$rows[0]['public_id'];
+    rn_check(rn_person($db,$botPublic)['city']==='Тула');
+    rn_check(rn_repair_city_ids($db)===0);
+    rn_ensure_id($db,'101');
+    rn_check(rn_settings($db,'101')['public_id']===$a&&(int)rn_settings($db,'101')['show_avatar']===1);
+    rn_check(rn_settings($db,'104')['public_id']===null);
+    // City remains one field: change or clear it using the ordinary profile.
+    $profile=['action'=>'save_profile','display_name'=>'','bio'=>'','bio_visibility'=>'private','facts_visibility'=>'private','residence_name'=>'Рязань','occupation'=>'','education'=>'','family_status'=>'','age'=>''];
+    rp_change($db,'105',$profile);
+    rn_check(rn_list($db,['city'=>'Тула'])===[]&&rn_list($db,['city'=>'Рязань'])[0]['public_id']===$botPublic);
+    rp_change($db,'105',array_replace($profile,['residence_name'=>'']));
+    rn_check(rn_list($db,['city'=>'Рязань'])===[]&&rn_person($db,$botPublic)['city']===null);
     echo "READER_NETWORK_DB_TEST_OK\n";
 }
 echo "READER_NETWORK_TEST_OK\n";

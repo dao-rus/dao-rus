@@ -3,6 +3,7 @@ declare(strict_types=1);
 // Reader accounts are deliberately separate from CMS administrators and DAO rights.
 require_once __DIR__.'/reader-avatar.php';
 require_once __DIR__.'/reader-core-nav.php';
+require_once __DIR__.'/reader-network.php';
 const READER_ORIGIN = 'https://daorus.org';
 const READER_CLIENT_ID = '8669261777';
 const READER_REDIRECT = READER_ORIGIN.'/auth/callback.php';
@@ -128,12 +129,7 @@ function reader_register(PDO $db,array $p): void {
         if($sub===false||($sub!==null&&(!is_string($sub)||!hash_equals($sub,$p['subject']))))throw new RuntimeException('Reader identity conflict');
         $q=$db->prepare('UPDATE portal_readers SET oidc_subject=?,display_name=?,username=?,last_login_at=UTC_TIMESTAMP() WHERE telegram_user_id=?');
         $q->execute([$p['subject'],$p['name'],$p['username'],$p['id']]);
-        $q=$db->prepare('SELECT public_id FROM portal_reader_network WHERE telegram_user_id=?');
-        $q->execute([$p['id']]);
-        if(!$q->fetchColumn()){
-            $q=$db->prepare('INSERT INTO portal_reader_network(telegram_user_id,public_id,updated_at) VALUES (?,?,UTC_TIMESTAMP())');
-            $q->execute([$p['id'],bin2hex(random_bytes(16))]);
-        }
+        rn_ensure_id($db,$p['id']);
         $db->commit();
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
