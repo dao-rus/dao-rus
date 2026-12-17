@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS portal_readers (
     created_at DATETIME NOT NULL,
     last_login_at DATETIME NULL,
     bot_contact_at DATETIME NULL,
+    guardian_first_route VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL,
     dao_application_state ENUM('contact','questionnaire','submitted','declined','deferred') NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
