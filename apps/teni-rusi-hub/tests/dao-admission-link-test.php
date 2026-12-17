@@ -41,6 +41,7 @@ if(in_array('--portal-temp',$argv??[],true)){
             $portal->exec($sql);
         }
     }
+    $portal->exec('CREATE TEMPORARY TABLE portal_reader_avatars (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,avatar_webp MEDIUMBLOB) ENGINE=InnoDB');
     $c['portal_profile_db']=static fn()=>$portal;
 }
 $bot=new DaoFakeBot();$now=time();$hub=new Hub($db,$bot,$c,static function()use(&$now){return $now;});
@@ -73,7 +74,14 @@ if($portal){
 eq($msg(103,'/start dao'),'start_dao_review');
 $bot->calls=[];
 eq($msg(103,'Тула'),'intro_profile_question');
-if($portal){eq(rp_load($portal,'103')['residence_name'],'Тула');eq(rp_load($portal,'103')['age'],null);}
+if($portal){
+    eq(rp_load($portal,'103')['residence_name'],'Тула');eq(rp_load($portal,'103')['age'],null);
+    $public=rn_settings($portal,'103')['public_id'];eq(rn_public_id($public),true);
+    eq(rn_list($portal,['city'=>'тула'])[0]['public_id'],$public);
+    eq(rn_person($portal,$public)['city'],'Тула');
+    eq((int)rn_groups($portal,true)[0]['total'],1);
+    eq(rn_person($portal,$public)['username'],null);
+}
 eq($msg(103,'300'),'intro_profile_invalid');
 eq($msg(103,'34'),'intro_profile_question');
 if($portal)eq((int)rp_load($portal,'103')['age'],34);
@@ -100,6 +108,7 @@ if($portal){
     reader_register($portal,['id'=>'103','subject'=>'verified-subject-103','name'=>'Test','username'=>'test_user']);
     eq($portal->query("SELECT oidc_subject FROM portal_readers WHERE telegram_user_id='103'")->fetchColumn(),'verified-subject-103');
     eq(rp_load($portal,'103')['residence_name'],'Тула');
+    eq(rn_settings($portal,'103')['public_id'],$public);
     eq(rd_balance($portal,'103'),'0.100000');
     try{reader_register($portal,['id'=>'103','subject'=>'different','name'=>'Test','username'=>'test_user']);throw new LogicException('Unexpected overwrite');}catch(RuntimeException $e){eq($e->getMessage(),'Reader identity conflict');}
 }
