@@ -111,7 +111,7 @@ $hub->decision($id);eq($status($id)['outcome'],'contact_wait');eq($approvals(),0
 $hub->contactReminder($id);eq($status($id)['outcome'],'contact_wait');eq($approvals(),0);
 eq(str_contains($last()['text'],'Напоминание: Кодекс уже принят.'),true);
 eq($last()['reply_markup']['inline_keyboard'][1][0]['callback_data'],'trh:skipcontact:'.$id);
-eq((int)$status($id)['retry_at']>$now,true);
+eq((int)$status($id)['retry_at'],$now+3600);
 $before=count($bot->calls);$hub->contactReminder($id);eq(count($bot->calls),$before);
 eq($click(204,'trh:skipcontact:'.$id),'contact_skipped');eq($approvals(),1);
 $bot->calls=[];$id=$join(205);
@@ -124,4 +124,16 @@ $bot->failPrompt=false;
 // Retry the old acceptance button: do not record consent again; restore the second phase.
 eq($click(206,'trh:a2:'.$id),'handled');eq($status($id)['offer_state'],'sent');eq($approvals(),0);
 eq($click(206,'trh:skipcontact:'.$id),'contact_skipped');eq($status($id)['status'],'approved');eq($approvals(),1);
-echo "DAO admission and sequential hub contact tests: OK (fake bot; no live messages)\n";
+foreach([0,86400,2592000,31536000] as $age)eq(Hub::remindInterval($now-$age,$now),3600);
+// Both reminder phases use the same interval, including old applications.
+$now=strtotime('2026-12-17 10:00:00 UTC'); // 13:00 Moscow
+$bot->calls=[];$id=$join(207);
+$before=count($bot->calls);
+$now+=3599;$hub->remind($id);eq(count($bot->calls),$before);
+$now++;$hub->remind($id);eq(count($bot->calls),$before+1);
+$hub->remind($id);eq(count($bot->calls),$before+1);
+$now=strtotime('2026-12-17 21:00:00 UTC'); // midnight Moscow
+$hub->remind($id);eq(count($bot->calls),$before+1);
+$now=strtotime('2026-12-18 06:00:00 UTC'); // 09:00 Moscow
+$hub->remind($id);eq(count($bot->calls),$before+2);
+echo "DAO admission and hourly hub reminder tests: OK (fake bot; no live messages)\n";

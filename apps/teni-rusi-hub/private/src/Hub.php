@@ -665,22 +665,12 @@ final class Hub
         return $responseSeconds === 0 ? self::NO_EXPIRY : $eventDate + $responseSeconds;
     }
 
-    /**
-     * Reminders repeat until the applicant answers, blocks the bot or the request expires:
-     * every REMIND_EVERY seconds during the first day after the request, every
-     * REMIND_EVERY_LATER until REMIND_WEEKLY_AFTER, then every REMIND_EVERY_WEEKLY.
-     */
-    public const REMIND_EVERY = 14400;
-    public const REMIND_DAILY_AFTER = 86400;
-    public const REMIND_EVERY_LATER = 43200;
-    public const REMIND_WEEKLY_AFTER = 2592000;
-    public const REMIND_EVERY_WEEKLY = 604800;
+    /** Hourly reminders, regardless of the age of the application. */
+    public const REMIND_EVERY = 3600;
 
     public static function remindInterval(int $eventDate, int $now): int
     {
-        $age = $now - $eventDate;
-        if ($age < self::REMIND_DAILY_AFTER) return self::REMIND_EVERY;
-        return $age < self::REMIND_WEEKLY_AFTER ? self::REMIND_EVERY_LATER : self::REMIND_EVERY_WEEKLY;
+        return self::REMIND_EVERY;
     }
 
     /** No reminders at night, Moscow time: hours [23:00, 09:00). */
@@ -697,6 +687,7 @@ final class Hub
      */
     public function remind(string $id): void
     {
+        if ($this->quietHours()) return;
         $initial = $this->row($id);
         if (!$initial) return;
         $r = $this->locked($initial['telegram_user_id'], function (array $slot) use ($id) {
@@ -710,13 +701,13 @@ final class Hub
         if (!$r) return;
         $result = $this->bot->call('sendMessage', $this->offerMessage($r, "Напоминание: ваша заявка в хаб ждёт ответа. Если хотите подумать — не спешите.\n\n"));
         $code = (int)($result['error_code'] ?? 0);
-        if (empty($result['ok']) && $code === 403) {
+        if (empty($result['ok']) && in_array($code,[400,403],true)) {
             // Telegram refuses: the applicant never started the bot (after the 5-minute join-request
             // window the bot may not write first) or blocked it. Stop reminding; /start resends the rules.
-            $this->locked($r['telegram_user_id'], function (array $slot) use ($id) {
+            $this->locked($r['telegram_user_id'], function (array $slot) use ($id,$code) {
                 $current = $this->row($id);
                 if ($slot['current_request_id'] !== $id || !$current || $current['status'] !== 'pending' || $current['offer_state'] !== 'sent') return;
-                $this->query("UPDATE trh_requests SET offer_state='awaiting_start',error_code='remind_403' WHERE id=?", [$id]);
+                $this->query("UPDATE trh_requests SET offer_state='awaiting_start',error_code=? WHERE id=?", ['remind_'.$code,$id]);
             });
         } elseif (empty($result['ok']) && ($code === 0 || $code === 429 || $code >= 500)) {
             // Timeout, flood limit or Telegram-side error: the time was claimed before sending, so without this the
@@ -794,13 +785,10 @@ final class Hub
         $contacts=$this->query("SELECT id FROM trh_requests WHERE hub_id=? AND status='approval_pending' AND outcome='contact_wait' AND offer_state IN ('none','queued','sent') AND retry_at<=? ORDER BY retry_at LIMIT ".max(1,min(50,$limit)),
             [$this->config['hub_id'],$this->now()])->fetchAll();
         foreach($contacts as $r) $this->contactReminder($r['id']);
-        // Same rule as remindInterval(): frequent during the first day, daily afterwards.
+        // Same hourly interval as remindInterval(), for new and old requests alike.
         $now = $this->now();
-        $due = $this->query("SELECT id FROM trh_requests WHERE hub_id=? AND offer_state='sent' AND status='pending' AND expires_at>? AND ((offer_due_at<=? AND event_date>?) OR (offer_due_at<=? AND event_date>?) OR offer_due_at<=?) ORDER BY offer_due_at LIMIT " . max(1, min(50, $limit)),
-            [$this->config['hub_id'], $now,
-                $now - self::REMIND_EVERY, $now - self::REMIND_DAILY_AFTER,
-                $now - self::REMIND_EVERY_LATER, $now - self::REMIND_WEEKLY_AFTER,
-                $now - self::REMIND_EVERY_WEEKLY])->fetchAll();
+        $due = $this->query("SELECT id FROM trh_requests WHERE hub_id=? AND offer_state='sent' AND status='pending' AND expires_at>? AND offer_due_at<=? ORDER BY offer_due_at LIMIT " . max(1, min(50, $limit)),
+            [$this->config['hub_id'], $now, $now - self::REMIND_EVERY])->fetchAll();
         foreach ($due as $r) $this->remind($r['id']);
         $this->network->tick(false);
         $multi = count($this->groups) > 0;
