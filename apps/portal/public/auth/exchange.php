@@ -3,7 +3,7 @@ declare(strict_types=1);
 require __DIR__.'/../admin/lib.php';
 require __DIR__.'/../admin/reader-auth.php';
 require __DIR__.'/../admin/reader-profile.php';
-require __DIR__.'/../admin/reader-network.php';
+require_once __DIR__.'/../admin/reader-network.php';
 require __DIR__.'/../admin/reader-signals.php';
 ini_set('display_errors','0');
 reader_headers();

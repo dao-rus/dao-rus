@@ -2,7 +2,7 @@
 declare(strict_types=1);
 require __DIR__.'/../admin/lib.php';
 require __DIR__.'/../admin/reader-auth.php';
-require __DIR__.'/../admin/reader-network.php';
+require_once __DIR__.'/../admin/reader-network.php';
 ini_set('display_errors','0');
 reader_headers();
 if(!reader_canonical()||($_SERVER['REQUEST_METHOD']??'GET')!=='GET'){http_response_code(404);exit;}
