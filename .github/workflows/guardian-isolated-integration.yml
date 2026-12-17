@@ -42,22 +42,7 @@ jobs:
       - name: Syntax
         run: |
           set -o pipefail
-          git diff --name-only d986f4a HEAD | grep '\.php
-      - name: Admission and identity integration
-        run: php -d display_errors=stderr -d error_reporting=-1 apps/teni-rusi-hub/tests/dao-admission-link-test.php --portal-temp
-      - name: Broadcast and refusal
-        if: always()
-        run: php -d display_errors=stderr -d error_reporting=-1 apps/teni-rusi-hub/tests/broadcast-test.php
-      - name: Catalog permissions
-        if: always()
-        run: php -d display_errors=stderr -d error_reporting=-1 apps/portal/tests/reader-network-test.php --db-temp
-      - name: Signal visibility
-        if: always()
-        run: php -d display_errors=stderr -d error_reporting=-1 apps/portal/tests/reader-signals-test.php --db-temp
-      - name: Trust permissions
-        if: always()
-        run: php -d display_errors=stderr -d error_reporting=-1 apps/portal/tests/reader-trust-test.php --db-temp
- | xargs -r -n1 php -l
+          git diff --name-only d986f4a HEAD | grep '\.php$' | xargs -r -n1 php -l
       - name: Admission and identity integration
         run: php -d display_errors=stderr -d error_reporting=-1 apps/teni-rusi-hub/tests/dao-admission-link-test.php --portal-temp
       - name: Broadcast and refusal
