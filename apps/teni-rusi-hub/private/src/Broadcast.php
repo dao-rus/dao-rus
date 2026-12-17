@@ -6,11 +6,11 @@ use PDO;
 
 final class Broadcast
 {
-    public const ADMISSION_NOTICE = 'Вступая в сообщество, вы соглашаетесь получать от бота Приёмной служебные сообщения о деятельности сообщества, важных событиях и организационных вопросах. Это не новостная и не рекламная рассылка. Отказаться от оповещений можно командой /unsubscribe.';
-    public const EXISTING_NOTICE = 'Приёмная ДАО Русь может присылать служебные сообщения о деятельности сообщества, важных событиях и организационных вопросах. Сообщения отправляются по необходимости, а не по расписанию. Это не новостная и не рекламная рассылка. Отказаться от оповещений можно командой /unsubscribe.';
+    public const ADMISSION_NOTICE = 'Согласие с Кодексом не означает согласия на оповещения. Служебные сообщения Хранителя можно отдельно разрешить или отключить командой /notifications.';
+    public const EXISTING_NOTICE = 'Хранитель ДАО Русь может присылать служебные сообщения о деятельности сообщества, важных событиях и организационных вопросах. Сообщения отправляются по необходимости, а не по расписанию. Это не новостная и не рекламная рассылка. Отказаться от оповещений можно командой /unsubscribe.';
 
     public const CONTACT_URL = 'https://t.me/Daorus_bot?start=connect';
-    public const CONTACT_LABEL = 'Активировать личную связь с Приёмной';
+    public const CONTACT_LABEL = 'Активировать личную связь с Хранителем';
     public static function contactButton(): array {
         return ['text'=>self::CONTACT_LABEL,'url'=>self::CONTACT_URL];
     }
@@ -48,7 +48,7 @@ final class Broadcast
             // A private conversation is necessary for the outer circle; membership is checked afresh.
             // Active consent is part of group 0 membership, not merely a delivery filter.
             $sql='SELECT p.telegram_user_id FROM trh_people p JOIN trh_broadcast_subscriptions s ON s.telegram_user_id=p.telegram_user_id AND s.opted_in=1';
-            $sql.=' WHERE p.hub_id=? AND p.private_contact_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM trh_roster_membership r WHERE r.telegram_user_id=p.telegram_user_id AND r.hub_id IN (?,?) AND r.is_member=1)';
+            $sql.=' WHERE p.hub_id=? AND p.private_contact_at IS NOT NULL AND (p.guardian_link_status IS NULL OR p.guardian_link_status<>\'declined\') AND NOT EXISTS (SELECT 1 FROM trh_roster_membership r WHERE r.telegram_user_id=p.telegram_user_id AND r.hub_id IN (?,?) AND r.is_member=1)';
             $args=[$hub,$hub,$dao];
             if($id!==null){$sql.=' AND p.telegram_user_id=?';$args[]=$id;}
             $q=$db->prepare($sql);$q->execute($args);
@@ -62,8 +62,10 @@ final class Broadcast
         };
         $sql='SELECT r.telegram_user_id,MAX(r.hub_id=?) in_hub,MAX(r.hub_id=?) in_dao FROM trh_roster_membership r';
         if ($subscribed) $sql.=' JOIN trh_broadcast_subscriptions s ON s.telegram_user_id=r.telegram_user_id AND s.opted_in=1';
-        $sql.=' WHERE r.is_member=1 AND r.hub_id IN (?,?)'.($id!==null?' AND r.telegram_user_id=?':'').' GROUP BY r.telegram_user_id HAVING '.$having;
-        $args=[$hub,$dao,$hub,$dao]; if($id!==null)$args[]=$id;
+        $sql.=' WHERE r.is_member=1 AND r.hub_id IN (?,?)';
+        if ($subscribed) $sql.=" AND NOT EXISTS (SELECT 1 FROM trh_people p WHERE p.hub_id=? AND p.telegram_user_id=r.telegram_user_id AND p.guardian_link_status='declined')";
+        $sql.=($id!==null?' AND r.telegram_user_id=?':'').' GROUP BY r.telegram_user_id HAVING '.$having;
+        $args=[$hub,$dao,$hub,$dao]; if($subscribed)$args[]=$hub; if($id!==null)$args[]=$id;
         $q=$db->prepare($sql);$q->execute($args);
         return array_map(static fn($r)=>(string)$r['telegram_user_id'],$q->fetchAll());
     }
@@ -114,11 +116,10 @@ final class Broadcast
         if($text==='/start connect'){
             $q=$db->prepare('SELECT opted_in FROM trh_broadcast_subscriptions WHERE telegram_user_id=?');
             $q->execute([$id]);$permission=$q->fetchColumn();
-            if((int)$permission===1){
-                $bot->call('sendMessage',['chat_id'=>$id,'text'=>'Личная связь с Приёмной активирована. Служебные оповещения разрешены. Чтобы связаться с организаторами, напишите сюда.']);
-                return 'broadcast_contact_active';
-            }
-            // Opening a conversation does not grant or restore consent. The normal confirmation below does.
+            // Personal contact is independent of permission for proactive broadcasts.
+            $notice=(int)$permission===1?'Служебные оповещения разрешены.':'Служебные оповещения не разрешены.';
+            $bot->call('sendMessage',['chat_id'=>$id,'text'=>'Личная связь с Хранителем активирована. '.$notice.' Настроить оповещения можно отдельно: /notifications.']);
+            return 'broadcast_contact_active';
         }
         if($text!=='/unsubscribe'){
             $bot->call('sendMessage',['chat_id'=>$id,'text'=>self::EXISTING_NOTICE,'reply_markup'=>['inline_keyboard'=>[[['text'=>'Разрешить оповещения','callback_data'=>'trh:notice:allow:v1']]]]]);

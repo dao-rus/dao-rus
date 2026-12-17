@@ -13,11 +13,11 @@ final class PortalProfile
         require_once $admin.'/reader-admission.php';
         return \db();
     }
-    public static function activate(array $config,array $from): bool
+    public static function activate(array $config,array $from, ?string $route=null, bool $allowCreate=true): bool
     {
         $db=self::db($config);if(!$db)return false;
         $name=trim(($from['first_name']??'').' '.($from['last_name']??''));
-        return \reader_bot_register($db,(string)$from['id'],$name,is_string($from['username']??null)?$from['username']:null);
+        return \reader_bot_register($db,(string)$from['id'],$name,is_string($from['username']??null)?$from['username']:null,$route,$allowCreate);
     }
     public static function state(array $config,string $id,string $state): void
     {

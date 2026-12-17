@@ -15,7 +15,7 @@ if(in_array('--db-temp',$argv??[],true)){
     $db=db();
     require __DIR__.'/reader-economy-fixture.php';economy_temp_fixture($db);
     $db->exec('CREATE TEMPORARY TABLE portal_readers (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,display_name VARCHAR(255)) ENGINE=InnoDB');
-    $db->exec('CREATE TEMPORARY TABLE portal_reader_network (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY, public_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin UNIQUE, listed TINYINT NOT NULL) ENGINE=InnoDB');
+    $db->exec('CREATE TEMPORARY TABLE portal_reader_network (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY, public_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin UNIQUE, listed TINYINT NOT NULL,catalog_visible TINYINT NOT NULL DEFAULT 1) ENGINE=InnoDB');
     $db->exec('CREATE TEMPORARY TABLE portal_reader_profiles (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,display_name VARCHAR(255)) ENGINE=InnoDB');
     foreach(explode(';',file_get_contents(__DIR__.'/../reader-trust-schema.sql')) as $sql){
         $sql=trim($sql);if($sql==='')continue;
@@ -25,7 +25,7 @@ if(in_array('--db-temp',$argv??[],true)){
     }
     $db->exec("INSERT INTO portal_readers VALUES ('101','A'),('102','B'),('103','C'),('104','D')");
     $a=str_repeat('a',32);$b=str_repeat('b',32);$c=str_repeat('c',32);$d=str_repeat('d',32);
-    $q=$db->prepare('INSERT INTO portal_reader_network VALUES (?,?,?)');
+    $q=$db->prepare('INSERT INTO portal_reader_network(telegram_user_id,public_id,listed) VALUES (?,?,?)');
     foreach([['101',$a,1],['102',$b,1],['103',$c,1],['104',$d,0]] as $v)$q->execute($v);
     rt_check(!rt_graph($db)['verified']);
     rt_reject(fn()=>rt_create($db,'101',$b));rt_reject(fn()=>rt_bootstrap_founder($db,'999'));

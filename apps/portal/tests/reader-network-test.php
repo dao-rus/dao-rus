@@ -76,6 +76,12 @@ if(in_array('--db-temp',$argv??[],true)){
     $db->exec("UPDATE portal_reader_profiles SET residence_name='Tver',residence_key='tver' WHERE telegram_user_id='103'");
     rn_check(rn_own_group($db,'103',['city'=>'Москва'])===null&&rn_own_group($db,'103',['city'=>'Tver'])!==null);
     rn_check(count(rn_groups($db,true,'103'))===2&&count(rn_groups($db,true,'104'))===2);
+    rn_save($db,'101',['catalog_visibility_present'=>'1','show_avatar'=>'1']);
+    rn_check(rn_person($db,$a)===null&&rn_avatar($db,$a)===null);
+    rn_check(count(rn_list($db,[]))===2);
+    rn_check((int)rn_groups($db,false)[0]['total']===2);
+    rn_save($db,'101',['catalog_visibility_present'=>'1','catalog_visible'=>'1']);
+    rn_check(rn_person($db,$a)!==null&&count(rn_list($db,[]))===3);
     echo "READER_NETWORK_DB_TEST_OK\n";
 }
 echo "READER_NETWORK_TEST_OK\n";

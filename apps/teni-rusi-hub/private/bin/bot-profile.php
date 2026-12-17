@@ -27,6 +27,7 @@ try {
     $c = \TeniRusi\configuration();
     $bot = new \TeniRusi\Telegram($c['bot_token'] ?? '');
     foreach ([
+        'name' => ['setMyName', ['name' => 'Хранитель ДАО Русь']],
         'short description' => ['setMyShortDescription', ['short_description' => SHORT]],
         'description' => ['setMyDescription', ['description' => LONG]],
         'commands' => ['setMyCommands', ['commands' => COMMANDS]],

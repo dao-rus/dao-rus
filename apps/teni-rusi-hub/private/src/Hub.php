@@ -123,8 +123,16 @@ final class Hub
             &&($private['chat']['id']??null)===$private['from']['id']
             &&is_int($private['date']??null)&&$private['date']>0&&$private['date']<=$this->now()+60){
             try{
-                if(PortalProfile::activate($this->config,$private['from'])){
-                    $this->bot->call('sendMessage',['chat_id'=>(string)$private['from']['id'],'text'=>'При обращении в Приёмную создан ваш профиль Ядра на основе имени и ника Telegram. Вход: https://daorus.org/auth/profile.php. Это не членство в ДАО и не согласие на оповещения. До первого входа профиль не отображается в каталоге.']);
+                $route=null;
+                $startText=$private['text']??null;
+                if(is_string($startText)&&preg_match('~^/start(?: ([A-Za-z0-9_-]{1,64}))?$~D',$startText,$match)){
+                    $route=$match[1]??'start';
+                    if(!in_array($route,['start','dao','connect','notifications','core','hub','top'],true))$route='other';
+                }
+                // Existing explicit admission callbacks may precede the first /start.
+                if($route===null&&in_array($privateCallback['data']??null,['trh:n:join:dao','trh:n:join2'],true))$route='admission';
+                if(PortalProfile::activate($this->config,$private['from'],$route,$route!==null)){
+                    $this->bot->call('sendMessage',['chat_id'=>(string)$private['from']['id'],'text'=>'При обращении к Хранителю создан ваш профиль Ядра на основе имени и ника Telegram. Вход: https://daorus.org/auth/profile.php. Это не членство в ДАО и не согласие на оповещения. Профиль не отображается в каталоге, пока вы явно не разрешите это в настройках.']);
                 }
             }catch(\Throwable $e){error_log('Portal contact registration failed: '.get_class($e));}
         }
@@ -135,6 +143,7 @@ final class Hub
         } catch (\Throwable $e) { error_log('roster observation failed'); }
         try {
             require_once __DIR__.'/Broadcast.php';
+            if (($choice=$this->guardianLink($update)) !== null) return $choice;
             if (($subscription=Broadcast::subscription($this->db,$this->bot,$update)) !== null) {
                 $m=$update['message']??null;
                 if (in_array($subscription,['broadcast_contact_active','broadcast_notice_prompt'],true)
@@ -185,13 +194,23 @@ final class Hub
                 $chat = (string)$m['chat']['id'];
                 // A dedicated admission link must not fall through to the hub or Exchange menu.
                 if ($m['text'] === '/start dao') return $this->network->startDao($chat);
-                $this->network->clearDialog((string)$m['from']['id']);
+                if ($m['text'] === '/start core') {
+                    $this->bot->call('sendMessage', ['chat_id'=>$chat,'text'=>'Ваш профиль в Ядре ДАО Русь.',
+                        'reply_markup'=>['inline_keyboard'=>[[['text'=>'Открыть профиль','url'=>'https://daorus.org/auth/profile.php']]]]]);
+                    return 'start_core';
+                }
+                // Unknown deep links are navigation, not messages to the reception operator.
+                if (!in_array($m['text'], ['/start','/start hub','/start top'], true)) {
+                    $this->guardianMenu($chat);
+                    return 'start_menu';
+                }
+                if(!$this->network->hasAdmissionDialog((string)$m['from']['id']))$this->network->clearDialog((string)$m['from']['id']);
                 // «Рейтинг хаба» under a summary in the group opens the bot with /start top.
                 if ($m['text'] === '/start top') {
                     $this->network->showTop($chat);
                     if ($this->network->canUse($chat)) return 'start_top';
                 }
-                $this->startReply($chat, $start['id']);
+                $this->startReply($chat, $start['id'], $m['text'] === '/start');
             }
             return 'start';
         }
@@ -219,17 +238,35 @@ final class Hub
                 $voted = $this->counted(fn() => $this->vote->operatorCommand($m['text'], $operator) ?? '');
                 if ($voted !== '') return $voted;
             }
-            // A Telegram "Reply" is an answer to a relayed message, never an Exchange record.
-            if (!isset($m['reply_to_message'])) {
+            // A private message is not permission to forward it to a human.
+            if ($m['from']['id'] !== $operator) {
+                $contact=$this->explicitContact($m);
+                if ($contact!==null) return $contact;
+            }
+            // Replies to a private questionnaire remain private. Other replies are not Exchange records.
+            if (!isset($m['reply_to_message']) || $this->network->hasAdmissionDialog((string)$m['from']['id'])) {
                 // The persistent keyboard and /find, /who, /me, /menu: no /start needed.
                 if (is_string($m['text'] ?? null)) {
                     $menu = $this->network->menuAction((string)$m['from']['id'], $m['text']);
                     if ($menu !== null) return $menu;
                 }
-                $dialog = $this->network->dialogInput($m);
-                if ($dialog !== null) return $dialog;
+                // An unsupported command is not an answer to a profile question.
+                $text = is_string($m['text'] ?? null) ? trim($m['text']) : '';
+                if (!str_starts_with($text, '/') || $text === '/skip') {
+                    $dialog = $this->network->dialogInput($m);
+                    if ($dialog !== null) return $dialog;
+                }
             }
-            return $this->relay($m);
+            if (is_string($m['text'] ?? null) && str_starts_with(trim($m['text']), '/')
+                && $m['from']['id'] !== $operator) {
+                $this->bot->call('sendMessage',['chat_id'=>(string)$m['from']['id'],
+                    'text'=>'Команда не распознана. Откройте меню: /start.']);
+                return 'unknown_private_command';
+            }
+            if ($m['from']['id'] === $operator) return $this->relay($m);
+            $this->bot->call('sendMessage',['chat_id'=>(string)$m['from']['id'],
+                'text'=>'Это сообщение не переслано. Для связи с организаторами выберите /contact. Другие действия — в меню /start.']);
+            return 'private_message_not_relayed';
         }
         // A message in the hub group: only its number and author are kept, for the reputation counter.
         if (is_array($m)) return $this->counted(fn() => $this->reputation->message($m));
@@ -290,12 +327,32 @@ final class Hub
         return 'operator_decision';
     }
 
+    private const CONTACT_PROMPT = 'Ответьте на это сообщение текстом или вложением. Ваш ответ будет передан организаторам вместе с именем и ником Telegram. Другие сообщения автоматически не пересылаются.';
+
+    /** A one-message contact mode, expressed by the sender, not inferred from private chat. */
+    private function explicitContact(array $m): ?string
+    {
+        $text=is_string($m['text']??null)?trim($m['text']):'';
+        if ($text==='/contact') {
+            $this->bot->call('sendMessage',['chat_id'=>(string)$m['from']['id'],'text'=>self::CONTACT_PROMPT,
+                'reply_markup'=>['force_reply'=>true,'input_field_placeholder'=>'Сообщение организаторам']]);
+            return 'contact_prompt';
+        }
+        // Reply to the explicit, bot-authored prompt; the message may include media.
+        $reply=$m['reply_to_message']??null;
+        if (is_array($reply) && ($reply['from']['is_bot']??false)===true
+            && ($reply['chat']['id']??null)===$m['chat']['id']
+            && ($reply['text']??null)===self::CONTACT_PROMPT
+            && !str_starts_with($text,'/')) return $this->relay($m);
+        return null;
+    }
+
     /** Media that carry a caption, so they can reach the operator as one message with the sender line. */
     private const CAPTIONED = ['photo', 'video', 'document', 'audio', 'animation', 'voice'];
 
     /**
-     * Any other private message to the bot goes to the operator, so nothing written to
-     * the bot is silently lost. Text arrives as one message with a sender line on top,
+     * Explicitly addressed private messages go to the operator; ordinary private messages
+     * are handled by the bot or kept unforwarded. Text arrives with a sender line on top,
      * captioned media as one copy with that line in the caption, anything else (stickers,
      * video notes...) as the line plus a forward. The operator-side message IDs are kept
      * so a Telegram "Reply" from the operator can be delivered back (operatorReply).
@@ -372,7 +429,48 @@ final class Hub
      * Answers /start in every state so the applicant is never left without a reply.
      * A still-open request gets the rules again; any other state gets one status line.
      */
-    private function startReply(string $chatId, ?string $id): void
+    private function guardianLink(array $u): ?string
+    {
+        $m=$u['message']??null;$cb=$u['callback_query']??null;$event=$u['update_id']??null;
+        $data=$cb['data']??null;$text=$m['text']??null;
+        $choice=is_string($data)&&in_array($data,['trh:guardian:connect','trh:guardian:decline'],true);
+        if(!$choice&&!in_array($text,['/start connect','/network','/disconnect'],true))return null;
+        $from=$choice?($cb['from']??null):($m['from']??null);
+        $chat=$choice?($cb['message']['chat']??null):($m['chat']??null);
+        if(!is_int($event)||$event<0||!self::userId($from['id']??null)||($from['is_bot']??false)
+            ||($chat['type']??null)!=='private'||($chat['id']??null)!==$from['id'])return 'ignored';
+        if($choice&&!is_string($cb['id']??null))return 'ignored';
+        if(!$choice&&(!is_int($m['date']??null)||$m['date']<=0||$m['date']>$this->now()+60))return 'ignored';
+        $id=(string)$from['id'];
+        if($choice||$text==='/disconnect'){
+            $state=$data==='trh:guardian:connect'?'connected':'declined';
+            $this->query("UPDATE trh_people SET guardian_link_status=?,guardian_link_event=? WHERE hub_id=? AND telegram_user_id=? AND (guardian_link_event IS NULL OR guardian_link_event<?)",
+                [$state,$event,$this->config['hub_id'],$id,$event]);
+            $state=$this->query('SELECT guardian_link_status FROM trh_people WHERE hub_id=? AND telegram_user_id=?',[$this->config['hub_id'],$id])->fetchColumn();
+            if($choice)$this->bot->call('answerCallbackQuery',['callback_query_id'=>$cb['id'],'text'=>'Решение сохранено.']);
+            $this->bot->call('sendMessage',['chat_id'=>$id,'text'=>$state==='connected'?'Связь с сетью включена. Это не членство в ДАО и не разрешение на оповещения.':'Отказ от связи сохранён. Профиль и членство не изменены. Инициативные сообщения сети приостановлены. Вернуться: /network.']);
+            return 'guardian_link_choice';
+        }
+        $state=$this->query('SELECT guardian_link_status FROM trh_people WHERE hub_id=? AND telegram_user_id=?',[$this->config['hub_id'],$id])->fetchColumn();
+        $this->bot->call('sendMessage',['chat_id'=>$id,'text'=>'Личный контакт с Хранителем установлен. Участие в сети: '.match($state){'connected'=>'подключено','declined'=>'отказ сохранён',default=>'не выбрано'}.'. Подключение не означает вступление в ДАО. Оповещения настраиваются отдельно: /notifications.',
+            'reply_markup'=>['inline_keyboard'=>[[['text'=>'Подключить сеть','callback_data'=>'trh:guardian:connect'],['text'=>'Не участвовать','callback_data'=>'trh:guardian:decline']]]]]);
+        if($text==='/start connect')$this->finishContact($id,null,(int)$m['date']);
+        return 'broadcast_contact_active';
+    }
+
+    private function guardianMenu(string $chatId): void
+    {
+        $this->bot->call('sendMessage',['chat_id'=>$chatId,
+            'text'=>'Хранитель ДАО Русь. Выберите действие. Личная связь, заявка на вступление и оповещения — разные действия.',
+            'reply_markup'=>['inline_keyboard'=>[
+                [['text'=>'Подключить личную связь','url'=>'https://t.me/Daorus_bot?start=connect']],
+                [['text'=>'Вступление в ДАО','url'=>'https://t.me/Daorus_bot?start=dao']],
+                [['text'=>'Настроить оповещения','url'=>'https://t.me/Daorus_bot?start=notifications']],
+                [['text'=>'Мой профиль','url'=>'https://daorus.org/auth/profile.php']]
+            ]]]);
+    }
+
+    private function startReply(string $chatId, ?string $id, bool $showGuardianMenu = false): void
     {
         $r = $id ? $this->row($id) : null;
         if ($r && $r['status']==='approval_pending' && $r['outcome']==='contact_wait') {
@@ -394,6 +492,7 @@ final class Hub
         }
         // Anyone else is invited into the network by accepting the Code; no group needed.
         if ($settled && !($r && $r['status'] === 'decline_pending')) {
+            if ($showGuardianMenu) { $this->guardianMenu($chatId); return; }
             $this->network->welcome($chatId);
             return;
         }
@@ -491,7 +590,6 @@ final class Hub
                 [$r['id'], $r['hub_id'], $r['telegram_user_id'], self::CODE_VERSION, $this->now()]);
             $this->query('INSERT INTO trh_memberships(hub_id,telegram_user_id,latest_consent_id) VALUES (?,?,?) ON DUPLICATE KEY UPDATE latest_consent_id=VALUES(latest_consent_id)',
                 [$r['hub_id'], $r['telegram_user_id'], $r['id']]);
-            Broadcast::admissionConsent($this->db,$r['telegram_user_id'],$this->now(),$updateId);
             if ($this->community->excludedAt($r['telegram_user_id']) !== null) {
                 // Previously excluded: consent is kept, the operator decides on admission.
                 $this->query("UPDATE trh_requests SET status='needs_review',outcome='excluded_review',decision_reason='accepted',accepted_at=?,offer_state='none' WHERE id=?", [$this->now(), $r['id']]);
@@ -531,7 +629,7 @@ final class Hub
     private function contactPrompt(array $r,string $target,bool $reminder=false): array
     {
         $text=($reminder?"Напоминание: Кодекс уже принят. Ваша заявка ожидает завершения.":"Правила приняты.").
-            "\n\nЧтобы получать сообщения от Приёмной после вступления, активируйте личную связь с ботом. Если Telegram предложит — нажмите Start (Запустить).".
+            "\n\nЧтобы Хранитель мог отвечать вам в личном чате после вступления, активируйте личную связь с ботом. Оповещения разрешаются отдельно. Если Telegram предложит — нажмите Start (Запустить).".
             "\n\nЕсли не хотите подключать связь, выберите «Вступить без активации». Пока вы не выберете один из вариантов, заявка останется в ожидании.";
         return $this->bot->call('sendMessage',['chat_id'=>$target,
             'text'=>$this->community->addressedTo($r['telegram_user_id'],$text),

@@ -33,7 +33,7 @@ function rt_transaction(PDO $db,callable $fn): mixed {
 }
 function rt_target(PDO $db,string $public,bool $lock=false): ?string {
     if(!preg_match('/^[a-f0-9]{32}$/D',$public))return null;
-    $q=$db->prepare('SELECT telegram_user_id FROM portal_reader_network WHERE public_id=?'.($lock?' FOR UPDATE':''));
+    $q=$db->prepare('SELECT telegram_user_id FROM portal_reader_network WHERE public_id=? AND catalog_visible=1'.($lock?' FOR UPDATE':''));
     $q->execute([$public]);$id=$q->fetchColumn();return $id!==false?(string)$id:null;
 }
 function rt_existing(PDO $db,string $viewer,string $subject): ?string {

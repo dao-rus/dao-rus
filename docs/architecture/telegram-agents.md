@@ -14,6 +14,12 @@
 
 ### 0.1. Срез A — новый вход (первое задание)
 
+**Уточнение целевой реализации после сверки main (d986f4a, предшествующий 5486860):** действующий @Daorus_bot согласно документации хаба перенесён на PHP/MySQL в `apps/teni-rusi-hub`; профиль Ядра 2.0 хранится в `apps/portal`. Не вводить второй обработчик Telegram или вторую регистрацию в историческом TypeScript/PostgreSQL Core. Текущая цепочка: `Hub::receive` → `PortalProfile::activate` → `reader_bot_register` (portal_readers, portal_reader_profiles); OIDC привязывается к тому же Telegram ID. Роуты и состояние заявки: `Hub.php`, `Network.php`, `AdmissionProfile.php`; разрешения и доставка: `Broadcast.php`; каталог и проекции: `reader-network.php` и связанные сервисы портала. Интеграционные тесты — `apps/teni-rusi-hub/tests` и `apps/portal/tests` на изолированной MySQL, а не только Vitest исторического Core. Не менять production без проверки фактической конфигурации.
+
+Коммит 5486860 уже реализует техническую регистрацию по подтверждённому личному контакту и запись последовательных ответов анкеты в профиль. Сохранить эту реализацию; не дублировать её. Факт контакта (`private_contact_at` / `bot_contact_at`) не означает доступ к Обмену (`trh_net`), членство или согласие на рассылку (`trh_broadcast_subscriptions`). Отказ от заявки (`dao_application_state`) и отказ от сети — разные вещи; дисциплинарное `trh_net.status='disconnected'` нельзя использовать для добровольного отказа. Публикация анкеты в закрытом форуме остаётся отдельным явным действием.
+
+Точки ниже относятся к историческому TypeScript Core и служат справкой о прежней реализации; для действующего PHP-контура использовать приведённое выше сопоставление. Остальные критерии приёмки сохраняются как целевой контракт, с эквивалентными сущностями фактического стека.
+
 Точки изменения в apps/core/src:
 - app/api/telegram/reception/webhook/route.ts — диспетчеризация команд и callback до общего relay;
 - lib/telegram-participant.ts — общий findOrCreateParticipantByTelegramIdWithResult, уже поддерживающий source telegram_reception;

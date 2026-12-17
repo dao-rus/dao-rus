@@ -72,6 +72,8 @@ CREATE TABLE trh_people (
     username VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
     updated_at BIGINT UNSIGNED NOT NULL,
     private_contact_at BIGINT UNSIGNED NULL,
+    guardian_link_status ENUM('connected','declined') NULL,
+    guardian_link_event BIGINT UNSIGNED NULL,
     PRIMARY KEY (hub_id, telegram_user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE trh_exclusions (

@@ -11,7 +11,7 @@ foreach (['roster','broadcast'] as $name) {
     $sql=str_replace('CREATE TABLE IF NOT EXISTS','CREATE TEMPORARY TABLE',$sql);
     foreach(array_filter(array_map('trim',explode(';',$sql))) as $stmt)$db->exec($stmt);
 }
-$db->exec("CREATE TEMPORARY TABLE trh_people (hub_id VARCHAR(64) NOT NULL, telegram_user_id VARCHAR(20) NOT NULL, first_name VARCHAR(255) NOT NULL DEFAULT '',last_name VARCHAR(255) NULL, username VARCHAR(64) NULL, updated_at BIGINT UNSIGNED NOT NULL, private_contact_at BIGINT UNSIGNED NULL, PRIMARY KEY(hub_id,telegram_user_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+$db->exec("CREATE TEMPORARY TABLE trh_people (hub_id VARCHAR(64) NOT NULL, telegram_user_id VARCHAR(20) NOT NULL, first_name VARCHAR(255) NOT NULL DEFAULT '',last_name VARCHAR(255) NULL, username VARCHAR(64) NULL, updated_at BIGINT UNSIGNED NOT NULL, private_contact_at BIGINT UNSIGNED NULL, guardian_link_status ENUM('connected','declined') NULL, guardian_link_event BIGINT UNSIGNED NULL, PRIMARY KEY(hub_id,telegram_user_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 $db->exec('ALTER TABLE trh_broadcast_deliveries ADD COLUMN error_detail VARCHAR(512) NULL');
 $db->exec('ALTER TABLE trh_broadcast_deliveries ADD COLUMN retry_count INT UNSIGNED NOT NULL DEFAULT 0');
 function eq($a,$b):void{if($a!==$b)throw new RuntimeException('Assertion failed: '.json_encode([$a,$b]));}
@@ -39,13 +39,15 @@ $sub(103,'/unsubscribe',4);
 Broadcast::admissionConsent($db,'103',$now,5);
 eq($sub(103,'/subscribe',6),'broadcast_notice_prompt');
 // Explicit activation does not change subscription state; opt-outs still require a new confirmation.
-eq($sub(103,'/start connect',61),'broadcast_notice_prompt');
+eq($sub(103,'/start connect',61),'broadcast_contact_active');
+eq(isset(end($bot->calls)[1]['reply_markup']),false);
 eq((int)$db->query("SELECT opted_in FROM trh_broadcast_subscriptions WHERE telegram_user_id='103'")->fetchColumn(),0);
-eq($sub(104,'/start connect',62),'broadcast_notice_prompt');
+eq($sub(104,'/start connect',62),'broadcast_contact_active');
+eq(isset(end($bot->calls)[1]['reply_markup']),false);
 eq((int)$db->query("SELECT COUNT(*) FROM trh_broadcast_subscriptions WHERE telegram_user_id='104'")->fetchColumn(),0);
 eq($sub(102,'/start connect',63),'broadcast_contact_active');
 eq((int)$db->query("SELECT opted_in FROM trh_broadcast_subscriptions WHERE telegram_user_id='102'")->fetchColumn(),1);
-eq(Broadcast::contactButton(),['text'=>'Активировать личную связь с Приёмной','url'=>'https://t.me/Daorus_bot?start=connect']);
+eq(Broadcast::contactButton(),['text'=>'Активировать личную связь с Хранителем','url'=>'https://t.me/Daorus_bot?start=connect']);
 
 eq(Broadcast::counts($db,$c,'all'),['members'=>3,'subscribed'=>2]);
 eq(Broadcast::members($db,$c,'hub-only'),['101']);

@@ -3,20 +3,22 @@ declare(strict_types=1);
 require_once __DIR__.'/reader-profile.php';
 
 // Server-side only. The caller must have authenticated a private Telegram update.
-function reader_bot_register(PDO $db,string $id,string $name,?string $username): bool {
+function reader_bot_register(PDO $db,string $id,string $name,?string $username, ?string $route=null, bool $allowCreate=true): bool {
     if(!preg_match('/^[1-9][0-9]{0,15}$/D',$id)||(int)$id>4503599627370495)throw new InvalidArgumentException('Invalid Telegram ID');
     $name=mb_substr(trim(preg_replace('/[\p{Cc}\p{Cf}]/u','',$name)??''),0,255);
     if($username!==null&&!preg_match('/^[A-Za-z0-9_]{1,64}$/D',$username))$username=null;
     if($name==='')$name=$username?'@'.$username:'Telegram';
     $db->beginTransaction();
     try{
+        if($allowCreate){
         $q=$db->prepare("INSERT INTO portal_readers(telegram_user_id,oidc_subject,display_name,username,created_at,last_login_at) VALUES (?,NULL,?,?,UTC_TIMESTAMP(),NULL) ON DUPLICATE KEY UPDATE telegram_user_id=telegram_user_id");
         $q->execute([$id,$name,$username]);
+        }
         $q=$db->prepare('SELECT bot_contact_at FROM portal_readers WHERE telegram_user_id=? FOR UPDATE');$q->execute([$id]);$old=$q->fetch();
-        if(!$old)throw new RuntimeException('Account not found');
+        if(!$old){$db->commit();return false;}
         $first=$old['bot_contact_at']===null;
-        $q=$db->prepare("UPDATE portal_readers SET bot_contact_at=COALESCE(bot_contact_at,UTC_TIMESTAMP()),dao_application_state=COALESCE(dao_application_state,'contact'),display_name=?,username=? WHERE telegram_user_id=?");
-        $q->execute([$name,$username,$id]);
+        $q=$db->prepare("UPDATE portal_readers SET bot_contact_at=COALESCE(bot_contact_at,UTC_TIMESTAMP()),dao_application_state=COALESCE(dao_application_state,'contact'),guardian_first_route=IF(?,COALESCE(guardian_first_route,?),guardian_first_route),display_name=?,username=? WHERE telegram_user_id=?");
+        $q->execute([$first?1:0,$route,$name,$username,$id]);
         if($first){
             $q=$db->prepare("INSERT INTO portal_reader_profiles(telegram_user_id,bio,updated_at) VALUES (?,'',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE telegram_user_id=telegram_user_id");
             $q->execute([$id]);
