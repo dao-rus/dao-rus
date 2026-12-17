@@ -78,7 +78,22 @@ eq($number("SELECT COUNT(*) FROM trh_broadcast_subscriptions WHERE telegram_user
 if($portal){
     eq($portal->query("SELECT COUNT(*) FROM portal_readers WHERE telegram_user_id='9901'")->fetchColumn()+0,1);
     eq($portal->query("SELECT COUNT(*) FROM portal_reader_network WHERE telegram_user_id='9901'")->fetchColumn()+0,0);
+    eq($portal->query("SELECT guardian_first_route FROM portal_readers WHERE telegram_user_id='9901'")->fetchColumn(),'start');
 }
+// Connecting and disconnecting are explicit, independent of forum or notification status.
+eq($msg(9901,'/start connect'),'broadcast_contact_active');
+eq($db->query("SELECT guardian_link_status FROM trh_people WHERE telegram_user_id='9901' AND hub_id='test-hub'")->fetchColumn(),null);
+$choose=static function(string $data)use($hub,&$event):string {
+    return $hub->receive(['update_id'=>++$event,'callback_query'=>['id'=>'callback','from'=>['id'=>9901,'is_bot'=>false],
+        'message'=>['chat'=>['type'=>'private','id'=>9901]],'data'=>$data]]);
+};
+eq($choose('trh:guardian:connect'),'guardian_link_choice');
+eq($db->query("SELECT guardian_link_status FROM trh_people WHERE telegram_user_id='9901' AND hub_id='test-hub'")->fetchColumn(),'connected');
+eq($msg(9901,'/disconnect'),'guardian_link_choice');
+eq($msg(9901,'/start connect'),'broadcast_contact_active');
+eq($db->query("SELECT guardian_link_status FROM trh_people WHERE telegram_user_id='9901' AND hub_id='test-hub'")->fetchColumn(),'declined');
+eq($choose('trh:guardian:connect'),'guardian_link_choice');
+eq($number("SELECT COUNT(*) FROM trh_broadcast_subscriptions WHERE telegram_user_id='9901'"),0);
 $bot->membership[101]='member';
 eq($msg(101,'/start dao'),'start_dao_member');eq($last()['text'],'Вы уже состоите в ДАО Русь.');
 $bot->membership[102]='unknown';
@@ -88,7 +103,7 @@ eq($number('SELECT COUNT(*) FROM trh_net'),0);
 eq($number('SELECT COUNT(*) FROM trh_broadcast_subscriptions'),0);
 eq($accept(103,'group'),'net_denied');eq($number('SELECT COUNT(*) FROM trh_net'),0);
 eq($accept(103),'net_joined');
-eq($number("SELECT COUNT(*) FROM trh_broadcast_subscriptions WHERE telegram_user_id='103' AND opted_in=1"),1);
+eq($number("SELECT COUNT(*) FROM trh_broadcast_subscriptions WHERE telegram_user_id='103' AND opted_in=1"),0);
 eq($db->query("SELECT state FROM trh_dialogs WHERE telegram_user_id='103'")->fetchColumn(),'intro:field:residence_name');
 if($portal){
     $row=$portal->query("SELECT * FROM portal_readers WHERE telegram_user_id='103'")->fetch();
@@ -124,6 +139,7 @@ if($portal){
     eq($portal->query("SELECT dao_application_state FROM portal_readers WHERE telegram_user_id='103'")->fetchColumn(),'submitted');
     reader_register($portal,['id'=>'103','subject'=>'verified-subject-103','name'=>'Test','username'=>'test_user']);
     eq($portal->query("SELECT oidc_subject FROM portal_readers WHERE telegram_user_id='103'")->fetchColumn(),'verified-subject-103');
+    eq((int)$portal->query("SELECT catalog_visible FROM portal_reader_network WHERE telegram_user_id='103'")->fetchColumn(),0);
     eq(rp_load($portal,'103')['residence_name'],'Тула');
     eq(rd_balance($portal,'103'),'0.100000');
     try{reader_register($portal,['id'=>'103','subject'=>'different','name'=>'Test','username'=>'test_user']);throw new LogicException('Unexpected overwrite');}catch(RuntimeException $e){eq($e->getMessage(),'Reader identity conflict');}
