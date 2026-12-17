@@ -23,8 +23,10 @@ try{
         if(!$p)reader_page('Профиль не найден','<p>Профиль недоступен.</p>',404,'network');
         $photo=rn_photo($p['name'],!empty($p['has_avatar'])?'/auth/network-avatar.php?person='.$p['public_id']:null);
         $html='<div class="rp-identity">'.$photo.'<div><h2>'.h($p['name']).'</h2>';
-        if($p['username']!==null&&preg_match('/^[A-Za-z0-9_]{1,64}$/D',$p['username']))$html.='<a href="https://t.me/'.h($p['username']).'" rel="noreferrer">Написать в Telegram →</a>';
+        if($p['username']!==null&&preg_match('/^[A-Za-z0-9_]{1,64}$/D',$p['username']))$html.='<p><a href="https://t.me/'.h($p['username']).'" rel="noreferrer">@'.h($p['username']).'</a></p>';
         $html.='</div></div>';
+        $joined=rn_dao_joined_text(rn_dao_joined($db,$p['public_id'],static fn(string $id)=>reader_roster($id)['dao_joined_at']??null));
+        if($joined!==null)$html.='<p><strong>В ДАО:</strong> '.h($joined).'</p>';
         if($p['bio']!==' '&&!empty($p['bio']))$html.='<section class="rp-section"><h2>О себе</h2><p class="rn-bio">'.h($p['bio']).'</p></section>';
         if($p['city'])$html.='<p><strong>Сота:</strong> <a href="'.h(rn_link(['city'=>$p['city']])).'">'.h($p['city']).'</a></p>';
         if($p['occupation'])$html.='<p><strong>Род занятий:</strong> '.h($p['occupation']).'</p>';

@@ -47,7 +47,7 @@ function rn_base(): string {
 }
 function rn_columns(): string {
     return "n.public_id,COALESCE(p.display_name,r.display_name) AS name,
- CASE WHEN n.show_contact=1 THEN r.username ELSE NULL END AS username,
+ r.username AS username,
  p.residence_name AS city,
  CASE WHEN p.facts_visibility='members' THEN p.occupation ELSE NULL END AS occupation,
  (n.show_avatar=1 AND EXISTS(SELECT 1 FROM portal_reader_avatars a WHERE a.telegram_user_id=r.telegram_user_id)) AS has_avatar";
@@ -57,8 +57,8 @@ function rn_list(PDO $db,array $filters,int $page=1,?string $exclude=null): arra
     if($exclude!==null){$sql.=' AND r.telegram_user_id<>?';$args[]=$exclude;}
     if(isset($filters['q'])){
         $s='%'.strtr($filters['q'],['!'=>'!!','%'=>'!%','_'=>'!_']).'%';
-        $sql.=" AND (COALESCE(CONVERT(p.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci,CONVERT(r.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci) LIKE ? ESCAPE '!' OR (n.show_contact=1 AND CONVERT(r.username USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '!'))";$args[]=$s;$args[]=$s;
-        // An optional leading @ is only meaningful for disclosed usernames.
+        $sql.=" AND (COALESCE(CONVERT(p.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci,CONVERT(r.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci) LIKE ? ESCAPE '!' OR CONVERT(r.username USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '!')";$args[]=$s;$args[]=$s;
+        // Telegram usernames are visible to signed-in members; an optional leading @ is ignored.
         $usernameQuery=ltrim($filters['q'],'@');
         $args[count($args)-1]=$usernameQuery===''?'@':'%'.strtr($usernameQuery,['!'=>'!!','%'=>'!%','_'=>'!_']).'%';
     }
@@ -67,6 +67,21 @@ function rn_list(PDO $db,array $filters,int $page=1,?string $exclude=null): arra
     $offset=(max(1,min(1000,$page))-1)*50;
     $q=$db->prepare($sql.' ORDER BY name,n.public_id LIMIT 51 OFFSET '.$offset);$q->execute($args);
     return $q->fetchAll();
+}
+/** First join to the DAO chat: archive of the chat first, then membership observed by the hub. */
+function rn_dao_joined(PDO $db,string $public,?callable $observed=null): ?array {
+    if(!rn_public_id($public))return null;
+    $q=$db->prepare('SELECT n.telegram_user_id,j.joined_at,j.exact FROM portal_reader_network n LEFT JOIN portal_reader_dao_joins j ON j.telegram_user_id=n.telegram_user_id WHERE n.public_id=?');
+    $q->execute([$public]);$r=$q->fetch();
+    if(!$r)return null;
+    if($r['joined_at']!==null)return ['at'=>new DateTimeImmutable($r['joined_at'],new DateTimeZone('UTC')),'exact'=>(bool)$r['exact']];
+    $ts=$observed?$observed((string)$r['telegram_user_id']):null;
+    return is_int($ts)&&$ts>0?['at'=>(new DateTimeImmutable('@'.$ts)),'exact'=>true]:null;
+}
+function rn_dao_joined_text(?array $j): ?string {
+    if(!$j)return null;
+    $d=$j['at']->setTimezone(new DateTimeZone('Europe/Moscow'))->format('d.m.Y');
+    return $j['exact']?'с '.$d:'не позднее '.$d;
 }
 function rn_person(PDO $db,string $public): ?array {
     if(!rn_public_id($public))return null;
@@ -112,10 +127,10 @@ function rn_photo(string $name,?string $src=null): string {
 }
 function rn_settings_form(array $n,string $csrf): string {
     $s='<section class="rp-section"><h2>Видимость в сети</h2>';
-    foreach(['show_avatar'=>'Показывать аватар в сети','show_contact'=>'Показывать ссылку на мой Telegram'] as $key=>$label){
+    foreach(['show_avatar'=>'Показывать аватар в сети'] as $key=>$label){
         $s.='<label class="rn-check"><input type="checkbox" name="'.$key.'" value="1"'.(!empty($n[$key])?' checked':'').'> '.h($label).'</label>';
     }
-    $s.='<p class="rp-muted">Имя, указанный город и интересы видны вошедшим на портал. Остальные личные сведения — согласно вашим настройкам. Дата рождения, образование и семейное положение доступны только вам.</p>';
+    $s.='<p class="rp-muted">Имя, @username в Telegram, дата вступления в ДАО, указанный город и интересы видны вошедшим на портал. Остальные личные сведения — согласно вашим настройкам. Дата рождения, образование и семейное положение доступны только вам.</p>';
     if(rn_public_id($n['public_id']??null))$s.='<p><a href="'.h(rn_link(['person'=>$n['public_id']])).'">Мой профиль в сети →</a></p>';
     return $s.'</section>';
 }

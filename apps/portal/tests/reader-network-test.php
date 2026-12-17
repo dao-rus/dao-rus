@@ -14,7 +14,7 @@ if(in_array('--db-temp',$argv??[],true)){
     require __DIR__.'/reader-economy-fixture.php';economy_temp_fixture($db);
     $db->exec('CREATE TEMPORARY TABLE portal_readers (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,display_name VARCHAR(255),username VARCHAR(64)) ENGINE=InnoDB');
     $db->exec('CREATE TEMPORARY TABLE portal_reader_avatars (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,avatar_webp MEDIUMBLOB) ENGINE=InnoDB');
-    foreach(['reader-profile-schema.sql','reader-network-schema.sql'] as $schema){
+    foreach(['reader-profile-schema.sql','reader-network-schema.sql','reader-dao-join-schema.sql'] as $schema){
         foreach(explode(';',file_get_contents(__DIR__.'/../'.$schema)) as $sql){
             $sql=trim($sql);if($sql==='')continue;
             $sql=str_replace('CREATE TABLE IF NOT EXISTS','CREATE TEMPORARY TABLE',$sql);
@@ -36,13 +36,15 @@ if(in_array('--db-temp',$argv??[],true)){
     $a=rn_settings($db,'101')['public_id'];$b=rn_settings($db,'102')['public_id'];
     rn_check(count(rn_list($db,[]))===3);
     rn_check(!str_contains(rn_settings_form(rn_settings($db,'101'),'csrf'),'name="listed"'));
+    // Telegram usernames are shown to every signed-in member (decision of 18.12.2026).
+    rn_check(!str_contains(rn_settings_form(rn_settings($db,'101'),'csrf'),'name="show_contact"'));
     rn_check(count(rn_list($db,['city'=>'москва']))===3);
     rn_check(count(rn_list($db,['interest'=>'история']))===3);
-    rn_check(count(rn_list($db,['q'=>'secret_b']))===0);
+    rn_check(count(rn_list($db,['q'=>'secret_b']))===1);
     rn_check(count(rn_list($db,['q'=>'@test_a']))===1);
     rn_check(count(rn_list($db,['q'=>'%']))===0);
     $p=rn_person($db,$a);rn_check($p['bio']===null&&$p['city']==='Москва'&&count($p['interests'])===1&&!$p['resources']&&!empty($p['has_avatar']));
-    $p=rn_person($db,$b);rn_check($p['username']===null&&$p['city']==='Москва'&&count($p['interests'])===1&&$p['occupation']===null&&$p['bio']===null&&!$p['resources']);
+    $p=rn_person($db,$b);rn_check($p['username']==='secret_b'&&$p['city']==='Москва'&&count($p['interests'])===1&&$p['occupation']===null&&$p['bio']===null&&!$p['resources']);
     rn_check((int)rn_groups($db,true)[0]['total']===3&&(int)rn_groups($db,false)[0]['total']===3);
     rn_check(rn_avatar($db,$a)==='avatar'&&rn_avatar($db,$b)===null);
     rn_save($db,'101',[]);
@@ -82,7 +84,7 @@ if(in_array('--db-temp',$argv??[],true)){
     rn_check(rn_list($db,['city'=>'Тула'])===[]);
     rn_check(rn_repair_city_ids($db)===1);
     $rows=rn_list($db,['city'=>'тула']);
-    rn_check(count($rows)===1&&$rows[0]['name']==='Bot reader'&&$rows[0]['username']===null);
+    rn_check(count($rows)===1&&$rows[0]['name']==='Bot reader'&&$rows[0]['username']==='private_tg');
     $botPublic=$rows[0]['public_id'];
     rn_check(rn_person($db,$botPublic)['city']==='Тула');
     rn_check(rn_repair_city_ids($db)===0);
@@ -95,6 +97,13 @@ if(in_array('--db-temp',$argv??[],true)){
     rn_check(rn_list($db,['city'=>'Тула'])===[]&&rn_list($db,['city'=>'Рязань'])[0]['public_id']===$botPublic);
     rp_change($db,'105',array_replace($profile,['residence_name'=>'']));
     rn_check(rn_list($db,['city'=>'Рязань'])===[]&&rn_person($db,$botPublic)['city']===null);
+    // DAO join date: the chat archive wins, observed membership is the fallback.
+    $db->exec("INSERT INTO portal_reader_dao_joins VALUES ('101','2024-06-07 10:09:58',1,'chat-archive'),('102','2023-10-20 21:30:00',0,'chat-archive')");
+    $never=static function(string $id):?int{throw new RuntimeException('Fallback must not run');};
+    rn_check(rn_dao_joined_text(rn_dao_joined($db,$a,$never))==='с 07.06.2024');
+    rn_check(rn_dao_joined_text(rn_dao_joined($db,$b,$never))==='не позднее 21.10.2023');
+    rn_check(rn_dao_joined_text(rn_dao_joined($db,$botPublic,static fn(string $id)=>$id==='105'?1797076566:null))==='с '.(new DateTimeImmutable('@1797076566'))->setTimezone(new DateTimeZone('Europe/Moscow'))->format('d.m.Y'));
+    rn_check(rn_dao_joined($db,$botPublic,static fn(string $id)=>null)===null&&rn_dao_joined($db,'123')===null);
     echo "READER_NETWORK_DB_TEST_OK\n";
 }
 echo "READER_NETWORK_TEST_OK\n";

@@ -141,9 +141,12 @@ function reader_roster(string $id): ?array {
         $hub=$c['hub_id'];$dao=null;
         foreach($c['extra_groups']??[] as $g)if(($g['key']??null)==='dao')$dao=$g['hub_id'];
         if(!$dao||$dao===$hub)return null;
-        $q=$db->prepare('SELECT hub_id,is_member FROM trh_roster_membership WHERE telegram_user_id=? AND hub_id IN (?,?)');
-        $q->execute([$id,$hub,$dao]);$out=['dao'=>null,'hub'=>null];
-        foreach($q as $r)$out[$r['hub_id']===$dao?'dao':'hub']=(bool)$r['is_member'];
+        $q=$db->prepare('SELECT hub_id,is_member,joined_at FROM trh_roster_membership WHERE telegram_user_id=? AND hub_id IN (?,?)');
+        $q->execute([$id,$hub,$dao]);$out=['dao'=>null,'hub'=>null,'dao_joined_at'=>null];
+        foreach($q as $r){
+            $out[$r['hub_id']===$dao?'dao':'hub']=(bool)$r['is_member'];
+            if($r['hub_id']===$dao&&$r['joined_at']!==null)$out['dao_joined_at']=(int)$r['joined_at'];
+        }
         return $out;
     }catch(Throwable $e){error_log('Reader roster unavailable: '.get_class($e));return null;}
 }
