@@ -8,6 +8,7 @@ final class Hub
 {
     // Runtime projection of docs/governance/code.md, version 0.1.
     public const CODE_VERSION = '0.1';
+    public const CONTACT_GRACE = 120;
     public const CODE = "1. Не нападай первым.\n2. Стой за свою свободу, уважай чужую. Границы свобод определяют договор и вече.\n3. Власть принадлежит народу.";
     private $clock;
     private Community $community;
@@ -118,7 +119,14 @@ final class Hub
         } catch (\Throwable $e) { error_log('roster observation failed'); }
         try {
             require_once __DIR__.'/Broadcast.php';
-            if (($subscription=Broadcast::subscription($this->db,$this->bot,$update)) !== null) return $subscription;
+            if (($subscription=Broadcast::subscription($this->db,$this->bot,$update)) !== null) {
+                $m=$update['message']??null;
+                if (in_array($subscription,['broadcast_contact_active','broadcast_notice_prompt'],true)
+                    && ($m['text']??null)==='/start connect') {
+                    $this->finishContact((string)$m['from']['id'],null,(int)$m['date']);
+                }
+                return $subscription;
+            }
         } catch (\Throwable $e) { error_log('broadcast subscription failed'); return 'broadcast_subscription_error'; }
         // Soft moderation is independent of admission, reputation and all existing routes.
         try {
@@ -138,6 +146,7 @@ final class Hub
             $data = is_string($cb['data'] ?? null) ? $cb['data'] : '';
             if (str_starts_with($data, 'trh:x:') || str_starts_with($data, 'trh:n:')) return $this->network->callback($cb, (int)($update['update_id'] ?? 0));
             if (str_starts_with($data, 'trh:o:')) return $this->operatorDecision($cb);
+            if (str_starts_with($data, 'trh:skipcontact:')) return $this->skipContact($cb);
             if (str_starts_with($data, 'trh:v:')) return $this->counted(fn() => $this->vote->callback($cb));
             return $this->callback($cb, (int)($update['update_id'] ?? 0));
         }
@@ -350,6 +359,10 @@ final class Hub
     private function startReply(string $chatId, ?string $id): void
     {
         $r = $id ? $this->row($id) : null;
+        if ($r && $r['status']==='approval_pending' && $r['outcome']==='contact_wait' && (int)$r['retry_at']>$this->now()) {
+            $this->contactPrompt($r,$chatId);
+            return;
+        }
         $settled = !$r || in_array($r['status'], ['approved', 'superseded', 'declined'], true);
         // People in the network (hub members or those who accepted the Code in the bot) get its menu.
         if ($settled && $this->network->canUse($chatId) && $this->network->daoStatus($chatId) !== 'out') {
@@ -463,9 +476,11 @@ final class Hub
                 $reviewed = true;
                 return 'Согласие сохранено. Ранее вы были исключены из хаба, поэтому заявку рассмотрят организаторы.';
             }
-            $this->query("UPDATE trh_requests SET status='approval_pending',decision_reason='accepted',accepted_at=?,offer_state='none' WHERE id=?", [$this->now(), $r['id']]);
+            // Give the applicant a short optional contact step before closing Telegram's temporary chat.
+            $this->query("UPDATE trh_requests SET status='approval_pending',decision_reason='accepted',accepted_at=?,offer_state='none',outcome='contact_wait',retry_at=? WHERE id=?",
+                [$this->now(),$this->now()+self::CONTACT_GRACE,$r['id']]);
             $accepted = true;
-            return 'Согласие сохранено. Допуск ожидает подтверждения Telegram.';
+            return 'Согласие сохранено.';
         });
         // Best-effort UI acknowledgement has no bearing on the durable decision.
         $this->bot->call('answerCallbackQuery', ['callback_query_id' => $cb['id'], 'text' => $message]);
@@ -481,10 +496,52 @@ final class Hub
                 ]]]]);
             return 'handled';
         }
-        if ($request && $request['telegram_user_id'] === (string)$cb['from']['id']) $this->decision($match[2]);
-        // Once, right after the consent was recorded: what the hub is, what is kept and shown.
-        if ($accepted) $this->network->greeting((string)$cb['from']['id']);
+        if ($accepted && $request) {
+            // The offer's original chat may still be writable until the join decision.
+            try {
+                $sent=$this->contactPrompt($request,(string)($request['offer_target']??$request['telegram_user_id']));
+                if (empty($sent['ok'])) $this->finishContact($request['telegram_user_id'],$request['id']);
+            } catch (\Throwable $e) {
+                // The optional prompt must not prevent the already consented admission.
+                $this->finishContact($request['telegram_user_id'],$request['id']);
+            }
+        } elseif ($request && $request['telegram_user_id'] === (string)$cb['from']['id']) $this->decision($match[2]);
         return 'handled';
+    }
+
+    private function contactPrompt(array $r,string $target): array
+    {
+        return $this->bot->call('sendMessage',['chat_id'=>$target,
+            'text'=>$this->community->addressedTo($r['telegram_user_id'],"Правила приняты.\n\nЧтобы Приёмная могла писать вам после вступления, активируйте личную связь с ботом. Если Telegram предложит — нажмите Start (Запустить).\n\nВы можете вступить и без активации. Если ничего не нажмёте, допуск продолжится автоматически через 2 минуты."),
+            'reply_markup'=>['inline_keyboard'=>[[Broadcast::contactButton()],[['text'=>'Вступить без активации','callback_data'=>'trh:skipcontact:'.$r['id']]]]]]);
+    }
+
+    /** Release only this applicant's current consented request; never change notification consent. */
+    private function finishContact(string $user,?string $expected=null,?int $messageDate=null): bool
+    {
+        $id=$this->locked($user,function(array $slot)use($expected,$messageDate){
+            $id=$slot['current_request_id'];
+            if (!$id || ($expected!==null && $id!==$expected)) return null;
+            $r=$this->row($id);
+            if (!$r || $r['status']!=='approval_pending' || $r['outcome']!=='contact_wait'
+                || ($messageDate!==null && $messageDate<(int)$r['accepted_at'])) return null;
+            $this->query("UPDATE trh_requests SET outcome='contact_ready',retry_at=0 WHERE id=?",[$id]);
+            return $id;
+        });
+        if ($id===null) return false;
+        $this->decision($id);
+        return true;
+    }
+
+    private function skipContact(array $cb): string
+    {
+        if (!is_string($cb['id']??null)||!self::userId($cb['from']['id']??null)||($cb['from']['is_bot']??false)
+            ||($cb['message']['chat']['type']??null)!=='private'
+            ||!preg_match('/^trh:skipcontact:([a-f0-9]{32})$/D',(string)$cb['data'],$m)) return 'ignored';
+        $done=$this->finishContact((string)$cb['from']['id'],$m[1]);
+        $this->bot->call('answerCallbackQuery',['callback_query_id'=>$cb['id'],
+            'text'=>$done?'Допуск продолжается.':'Заявка уже обработана или недоступна.']);
+        return $done?'contact_skipped':'contact_skip_stale';
     }
 
     private function expire(string $id): void
@@ -545,11 +602,11 @@ final class Hub
         return [
             'chat_id' => $r['offer_target'],
             'text' => $this->community->addressedTo($r['telegram_user_id'],$prefix . $this->config['title'] . "\n\n" . self::CODE .
-                "\n\nЭто правила общения в хабе. Согласие не означает вступления в ДАО Русь.\n\n" . Broadcast::ADMISSION_NOTICE . "\n\nВы принимаете эти условия?\n\nЧтобы Приёмная могла писать вам и после вступления, отдельно откройте личную связь с ботом по кнопке ниже и нажмите Start (Запустить), если Telegram предложит. Это не заменяет принятие правил.\n\nЕсли кнопка не отвечает, подождите несколько минут: возможны задержки из-за перебоев в доступе к Telegram"),
+                "\n\nЭто правила общения в хабе. Согласие не означает вступления в ДАО Русь.\n\n" . Broadcast::ADMISSION_NOTICE . "\n\nВы принимаете эти условия?\n\nЕсли кнопка не отвечает, подождите несколько минут: возможны задержки из-за перебоев в доступе к Telegram"),
             'reply_markup' => ['inline_keyboard' => [[
                 ['text' => 'Принимаю', 'callback_data' => 'trh:a2:' . $r['id']],
                 ['text' => 'Не принимаю', 'callback_data' => 'trh:r:' . $r['id']],
-            ], [Broadcast::contactButton()]]],
+            ]]],
         ];
     }
 
@@ -636,7 +693,7 @@ final class Hub
     {
         $initial = $this->row($id);
         if (!$initial) return;
-        $this->locked($initial['telegram_user_id'], function (array $slot) use ($id) {
+        $greet=$this->locked($initial['telegram_user_id'], function (array $slot) use ($id) {
             $r = $this->row($id);
             if (!$r || $slot['current_request_id'] !== $id || (int)$r['retry_at'] > $this->now()) return;
             if ($r['status'] === 'pending' && (int)$r['expires_at'] <= $this->now()) {
@@ -644,6 +701,11 @@ final class Hub
             }
             if (!in_array($r['status'], ['approval_pending', 'decline_pending'], true)) return;
             $approve = $r['status'] === 'approval_pending';
+            $newAdmission=$approve&&in_array($r['outcome'],['contact_wait','contact_ready'],true);
+            // Do not let another contact click bypass Telegram's retry/backoff after the first decision attempt.
+            if ($newAdmission&&$r['outcome']==='contact_wait') {
+                $this->query("UPDATE trh_requests SET outcome='contact_ready' WHERE id=?",[$id]);
+            }
             if ($approve && !$this->query('SELECT request_id FROM trh_consents WHERE request_id=?', [$id])->fetch()) {
                 throw new \RuntimeException('Missing consent');
             }
@@ -667,7 +729,12 @@ final class Hub
                 } else { $status = 'needs_review'; $outcome = 'telegram_' . $error; }
             }
             $this->query('UPDATE trh_requests SET status=?,outcome=?,attempts=attempts+1,error_code=NULL WHERE id=?', [$status, $outcome, $id]);
+            return $newAdmission&&$status==='approved'?$r['telegram_user_id']:null;
         });
+        if (is_string($greet)) {
+            // A greeting is best effort, after the confirmed admission and outside the lock.
+            try {$this->network->greeting($greet);} catch (\Throwable $e) {error_log('Hub greeting failed');}
+        }
     }
 
     /** One bounded cron batch. No always-running worker or public cron endpoint. */

@@ -6,7 +6,7 @@ use TeniRusi\Hub;
 use TeniRusi\Bot;
 $db=\TeniRusi\database(\TeniRusi\configuration());
 $schema=file_get_contents(__DIR__.'/../private/schema.sql');
-foreach(['trh_requests','trh_slots','trh_memberships','trh_people','trh_exclusions','trh_net','trh_reviews','trh_dialogs','trh_roster_membership','trh_broadcast_subscriptions'] as $table){
+foreach(['trh_requests','trh_consents','trh_slots','trh_memberships','trh_people','trh_exclusions','trh_net','trh_reviews','trh_dialogs','trh_roster_membership','trh_broadcast_subscriptions'] as $table){
     if(!preg_match('/CREATE TABLE (?:IF NOT EXISTS )?'.preg_quote($table,'/').' \((.*?)\) ENGINE=InnoDB[^;]*;/s',$schema,$m))throw new RuntimeException('Missing schema: '.$table);
     $sql=preg_replace('/,\s*FOREIGN KEY[^\n]*/','',$m[1]);
     $db->exec('CREATE TEMPORARY TABLE '.$table.' ('.$sql.') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
@@ -14,20 +14,22 @@ foreach(['trh_requests','trh_slots','trh_memberships','trh_people','trh_exclusio
 final class DaoFakeBot implements Bot{
     public array $calls=[];
     public array $membership=[];
+    public bool $failPrompt=false;
     public function call(string $method,array $params):array{
         $this->calls[]=[$method,$params];
         if($method==='getChatMember'){
             $status=$this->membership[$params['user_id']]??'left';
             return $status==='unknown'?['ok'=>false,'error_code'=>500]:['ok'=>true,'result'=>['status'=>$status]];
         }
+        if($this->failPrompt&&$method==='sendMessage'&&str_contains($params['text']??'','Вступить')===false&&str_contains($params['text']??'','Правила приняты.'))return ['ok'=>false,'error_code'=>403];
         return ['ok'=>true,'result'=>['message_id'=>42]];
     }
 }
 function eq($a,$b):void{if($a!==$b)throw new RuntimeException('Assertion failed: '.json_encode([$a,$b],JSON_UNESCAPED_UNICODE));}
-$c=['hub_id'=>'test-hub','title'=>'Test hub','chat_id'=>'-1001234567890','operator_chat_id'=>999,'extra_groups'=>[['key'=>'dao','hub_id'=>'test-dao','chat_id'=>'-1001234567891','entrance_thread_id'=>42]]];
-$bot=new DaoFakeBot();$now=time();$hub=new Hub($db,$bot,$c,static fn()=>$now);
+$c=['hub_id'=>'test-hub','title'=>'Test hub','response_seconds'=>0,'chat_id'=>'-1001234567890','operator_chat_id'=>999,'extra_groups'=>[['key'=>'dao','hub_id'=>'test-dao','chat_id'=>'-1001234567891','entrance_thread_id'=>42]]];
+$bot=new DaoFakeBot();$now=time();$hub=new Hub($db,$bot,$c,static function()use(&$now){return $now;});
 $event=0;
-$msg=static function(int $id,string $text)use($hub,$now,&$event):string{
+$msg=static function(int $id,string $text)use($hub,&$now,&$event):string{
     $event++;
     return $hub->receive(['update_id'=>$event,'message'=>['message_id'=>$event,'date'=>$now,'chat'=>['id'=>$id,'type'=>'private'],'from'=>['id'=>$id,'is_bot'=>false,'first_name'=>'Test','username'=>'test_user'],'text'=>$text]]);
 };
@@ -68,13 +70,43 @@ $db->exec("INSERT INTO trh_exclusions(hub_id,telegram_user_id,excluded_at) VALUE
 eq($msg(105,'/start dao'),'start_dao_denied');
 // The activation link is visible before approval, even when Telegram later closes the temporary chat.
 $offer=(new ReflectionMethod($hub,'offerMessage'))->invoke($hub,['id'=>str_repeat('a',32),'telegram_user_id'=>'106','offer_target'=>'106']);
-eq($offer['reply_markup']['inline_keyboard'][1][0],\TeniRusi\Broadcast::contactButton());
+eq(count($offer['reply_markup']['inline_keyboard']),1);
 eq($offer['reply_markup']['inline_keyboard'][0][0]['text'],'Принимаю');
 eq($offer['reply_markup']['inline_keyboard'][0][1]['text'],'Не принимаю');
 $network=(new ReflectionProperty($hub,'network'))->getValue($hub);
 $bot->calls=[];
 $network->greeting('106');
-eq(count($bot->calls),2);
+eq(count($bot->calls),1);
 eq(isset($bot->calls[0][1]['reply_markup']['keyboard']),true);
-eq($bot->calls[1][1]['reply_markup']['inline_keyboard'][0][0],\TeniRusi\Broadcast::contactButton());
-echo "DAO admission link and hub activation tests: OK (fake bot; no live messages)\n";
+// Sequential acceptance: no third option on the offer; only after consent comes optional contact.
+$join=static function(int $user)use($hub,$db,$c,&$now,&$event):string{
+    eq($hub->receive(['update_id'=>++$event,'chat_join_request'=>['chat'=>['id'=>(int)$c['chat_id']],'from'=>['id'=>$user,'first_name'=>'Test','is_bot'=>false],'user_chat_id'=>$user,'date'=>$now]]),'recorded');
+    return $db->query("SELECT current_request_id FROM trh_slots WHERE telegram_user_id='$user'")->fetchColumn();
+};
+$click=static function(int $user,string $data)use($hub,&$event):string{
+    return $hub->receive(['update_id'=>++$event,'callback_query'=>['id'=>'callback','from'=>['id'=>$user,'is_bot'=>false],'message'=>['chat'=>['type'=>'private','id'=>$user]],'data'=>$data]]);
+};
+$status=static function(string $id)use($db):array{
+    $q=$db->prepare('SELECT status,outcome,retry_at FROM trh_requests WHERE id=?');$q->execute([$id]);return $q->fetch();
+};
+$approvals=static fn()=>count(array_filter($bot->calls,static fn($r)=>$r[0]==='approveChatJoinRequest'));
+$bot->calls=[];$id=$join(201);
+eq(count($last()['reply_markup']['inline_keyboard']),1);
+eq($click(201,'trh:a2:'.$id),'handled');
+eq($status($id)['outcome'],'contact_wait');eq($approvals(),0);
+eq($last()['reply_markup']['inline_keyboard'][0][0],\TeniRusi\Broadcast::contactButton());
+eq($last()['reply_markup']['inline_keyboard'][1][0]['callback_data'],'trh:skipcontact:'.$id);
+eq($click(202,'trh:skipcontact:'.$id),'contact_skip_stale');eq($approvals(),0);
+eq($click(201,'trh:skipcontact:'.$id),'contact_skipped');eq($status($id)['status'],'approved');eq($approvals(),1);
+eq($click(201,'trh:skipcontact:'.$id),'contact_skip_stale');eq($approvals(),1);
+$bot->calls=[];$id=$join(203);
+eq($click(203,'trh:a2:'.$id),'handled');eq($approvals(),0);
+eq($msg(203,'/start connect'),'broadcast_contact_active');eq($status($id)['status'],'approved');eq($approvals(),1);
+$bot->calls=[];$id=$join(204);
+eq($click(204,'trh:a2:'.$id),'handled');$hub->decision($id);eq($approvals(),0);
+$now+=Hub::CONTACT_GRACE;$hub->decision($id);eq($status($id)['status'],'approved');eq($approvals(),1);
+$bot->calls=[];$id=$join(205);
+eq($click(205,'trh:r:'.$id),'handled');eq($status($id)['status'],'declined');eq($approvals(),0);
+$bot->calls=[];$id=$join(206);$bot->failPrompt=true;
+eq($click(206,'trh:a2:'.$id),'handled');eq($status($id)['status'],'approved');eq($approvals(),1);
+echo "DAO admission and sequential hub contact tests: OK (fake bot; no live messages)\n";
