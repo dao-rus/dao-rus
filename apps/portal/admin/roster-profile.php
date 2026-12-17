@@ -87,12 +87,12 @@ function roster_profile_page(PDO $db,string $hub,string $dao,string $id,string $
     }
     if(!$reader)echo '<p>Ещё не входил в Ядро. Подтверждение сохранится за Telegram ID и будет действовать при первом входе.</p>';
     foreach(['full_name'=>'ФИО','city'=>'Город','occupation'=>'Занятие','about'=>'О себе'] as $key=>$title)if(!empty($profile[$key]))echo '<p><strong>'.h($title).':</strong> '.nl2br(h($profile[$key])).'</p>';
-    if($privateAt!==null)echo '<p>Личный контакт с Приёмной: '.h(gmdate('d.m.Y H:i',$privateAt)).' UTC'.(!$inGroup?' · Группа 0':'').'</p>';
+    $q=$db->prepare('SELECT opted_in FROM trh_broadcast_subscriptions WHERE telegram_user_id=?');$q->execute([$id]);$permission=$q->fetchColumn();
+    if($privateAt!==null)echo '<p>Личный контакт с Приёмной: '.h(gmdate('d.m.Y H:i',$privateAt)).' UTC'.(!$inGroup?((int)$permission===1?' · Группа 0':' · Контакт без согласия'):'').'</p>';
     if(!$rows)echo '<p>Нет сведений о членстве в чатах.</p>';
     echo '<h3>Членство</h3><table><thead><tr><th>Группа</th><th>Статус</th><th>Вступление</th><th>Выход</th><th>Проверено (UTC)</th></tr></thead><tbody>';
-    foreach($rows as $r)echo '<tr><td>'.($r['hub_id']===$dao?'ДАО Русь':'Тени Руси').'</td><td>'.($r['is_member']?'Состоит':'Не состоит').'</td><td>'.($r['joined_at']!==null?h(gmdate('d.m.Y',$r['joined_at'])):'Неизвестно').'</td><td>'.($r['left_at']!==null?h(gmdate('d.m.Y',$r['left_at'])):'—').'</td><td>'.h(gmdate('Y-m-d H:i',$r['observed_at'])).'</td></tr>';
+    foreach($rows as $r)echo '<tr><td>'.($r['hub_id']===$dao?'ДАО Русь':'Хаб').'</td><td>'.($r['is_member']?'Состоит':'Не состоит').'</td><td>'.($r['joined_at']!==null?h(gmdate('d.m.Y',$r['joined_at'])):'Неизвестно').'</td><td>'.($r['left_at']!==null?h(gmdate('d.m.Y',$r['left_at'])):'—').'</td><td>'.h(gmdate('Y-m-d H:i',$r['observed_at'])).'</td></tr>';
     echo '</tbody></table></div>';
-    $q=$db->prepare('SELECT opted_in FROM trh_broadcast_subscriptions WHERE telegram_user_id=?');$q->execute([$id]);$permission=$q->fetchColumn();
     echo '<p>Служебные оповещения: '.($permission===false?'Нет данных о согласии':((int)$permission===1?'Разрешены':'Отключены')).'</p>';
     echo '<form method="post" class="panel"><input type="hidden" name="csrf" value="'.h(csrf()).'"><h2>Сведения об участнике</h2><p>Заполняйте только известные сведения. Имена из телефонной книги не используются как ФИО.</p>';
     foreach(['full_name'=>['ФИО',255],'city'=>['Город',100],'occupation'=>['Занятие',255]] as $k=>[$title,$max])echo '<label>'.h($title).'<input name="'.h($k).'" maxlength="'.$max.'" value="'.h($profile[$k]??'').'"></label>';

@@ -42,11 +42,11 @@ function broadcast_admin(): void
     catch(Throwable $e){$error='Операция недоступна. Проверьте конфигурацию и таблицы оповещений.';unset($db);}
     if($error!=='')echo '<p class="error">'.h($error).'</p>';
     if($notice!=='')echo '<p role="status">'.h($notice).'</p>';
-    echo '<p>Служебные оповещения отправляются вручную по необходимости. Новые участники дают согласие при приёме; действующие участники и люди группы 0 могут разрешить сообщения по ссылке <a href="https://t.me/Daorus_bot?start=notifications" target="_blank" rel="noopener noreferrer">@Daorus_bot</a>. Отказ от необязательных сообщений: <code>/unsubscribe</code>. Группа 0 включает только известные личные контакты вне обоих чатов. Наличие в реестре не означает согласие или техническую доступность личного чата.</p>';
+    echo '<p>Служебные оповещения отправляются вручную по необходимости. Новые участники дают согласие при приёме; действующие участники и читатели вне чатов могут разрешить сообщения по ссылке <a href="https://t.me/Daorus_bot?start=notifications" target="_blank" rel="noopener noreferrer">@Daorus_bot</a>. Отказ от необязательных сообщений: <code>/unsubscribe</code>. Группа 0 — люди вне обоих чатов, разрешившие боту писать им лично. Хаб — чат канала «Тени Руси», не сам канал. Согласие не гарантирует техническую доступность личного чата.</p>';
     if(isset($db)){
         $labels=\TeniRusi\Broadcast::AUDIENCES;
         echo '<form method="post" class="panel"><input type="hidden" name="csrf" value="'.h(csrf()).'"><h2>Новое сообщение</h2><label>Аудитория<select name="audience">';
-        foreach($labels as $key=>$label){$n=\TeniRusi\Broadcast::counts($db,$c,$key);echo '<option value="'.h($key).'"'.($values['audience']===$key?' selected':'').'>'.h($label).' — '.$n['subscribed'].' разрешили из '.$n['members'].'</option>';}
+        foreach($labels as $key=>$label){$n=\TeniRusi\Broadcast::counts($db,$c,$key);echo '<option value="'.h($key).'"'.($values['audience']===$key?' selected':'').'>'.h($label).' — '.$n['subscribed'].' разрешили'.($key==='zero'?'':' из '.$n['members']).'</option>';}
         echo '</select></label><label>Текст<textarea name="body" rows="8" maxlength="3800" required>'.h($values['body']).'</textarea></label><label>Название кнопки (необязательно)<input name="button_label" maxlength="64" value="'.h($values['button_label']).'"></label><label>HTTPS-ссылка кнопки<input name="button_url" type="url" maxlength="1000" value="'.h($values['button_url']).'"></label><button name="action" value="mail-preview">Предпросмотр</button></form>';
         if($preview!==null){
             $key=$_SESSION['mail_preview']['key'];

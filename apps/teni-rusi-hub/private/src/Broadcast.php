@@ -9,7 +9,7 @@ final class Broadcast
     public const ADMISSION_NOTICE = 'Вступая в сообщество, вы соглашаетесь получать от бота Приёмной служебные сообщения о деятельности сообщества, важных событиях и организационных вопросах. Это не новостная и не рекламная рассылка. Отказаться от необязательных оповещений можно командой /unsubscribe.';
     public const EXISTING_NOTICE = 'Приёмная ДАО Русь может присылать служебные сообщения о деятельности сообщества, важных событиях и организационных вопросах. Сообщения отправляются по необходимости, а не по расписанию. Это не новостная и не рекламная рассылка. Отказаться от необязательных оповещений можно командой /unsubscribe.';
 
-    public const AUDIENCES = ['all'=>'Все участники чатов','dao'=>'ДАО Русь','hub'=>'Тени Руси','both'=>'Обе группы','hub-only'=>'Только хаб','zero'=>'Группа 0','network'=>'Вся сеть, включая группу 0'];
+    public const AUDIENCES = ['all'=>'Все участники чатов','dao'=>'ДАО Русь (весь чат-форум)','hub'=>'Хаб (весь чат)','both'=>'Участники обоих чатов','dao-only'=>'Только ДАО Русь','hub-only'=>'Только хаб','zero'=>'Группа 0','network'=>'Вся сеть, включая группу 0'];
 
     public static function draft(array $in): array
     {
@@ -40,8 +40,8 @@ final class Broadcast
         [$hub,$dao]=self::groups($c);
         if ($aud==='zero'||$aud==='network') {
             // A private conversation is necessary for the outer circle; membership is checked afresh.
-            $sql='SELECT p.telegram_user_id FROM trh_people p';
-            if($subscribed)$sql.=' JOIN trh_broadcast_subscriptions s ON s.telegram_user_id=p.telegram_user_id AND s.opted_in=1';
+            // Active consent is part of group 0 membership, not merely a delivery filter.
+            $sql='SELECT p.telegram_user_id FROM trh_people p JOIN trh_broadcast_subscriptions s ON s.telegram_user_id=p.telegram_user_id AND s.opted_in=1';
             $sql.=' WHERE p.hub_id=? AND p.private_contact_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM trh_roster_membership r WHERE r.telegram_user_id=p.telegram_user_id AND r.hub_id IN (?,?) AND r.is_member=1)';
             $args=[$hub,$hub,$dao];
             if($id!==null){$sql.=' AND p.telegram_user_id=?';$args[]=$id;}
@@ -51,7 +51,7 @@ final class Broadcast
         }
         $having=match($aud){
             'all'=>'1=1','hub'=>'in_hub=1','dao'=>'in_dao=1',
-            'both'=>'in_hub=1 AND in_dao=1','hub-only'=>'in_hub=1 AND in_dao=0',
+            'both'=>'in_hub=1 AND in_dao=1','dao-only'=>'in_dao=1 AND in_hub=0','hub-only'=>'in_hub=1 AND in_dao=0',
             default=>throw new \InvalidArgumentException('Invalid audience')
         };
         $sql='SELECT r.telegram_user_id,MAX(r.hub_id=?) in_hub,MAX(r.hub_id=?) in_dao FROM trh_roster_membership r';

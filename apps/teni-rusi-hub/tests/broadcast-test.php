@@ -41,6 +41,8 @@ eq($sub(103,'/subscribe',6),'broadcast_notice_prompt');
 
 eq(Broadcast::counts($db,$c,'all'),['members'=>3,'subscribed'=>2]);
 eq(Broadcast::members($db,$c,'hub-only'),['101']);
+eq(Broadcast::members($db,$c,'dao-only',false),['103']);
+eq(Broadcast::members($db,$c,'dao-only'),[]);
 eq(Broadcast::members($db,$c,'both'),['102']);
 $d=['audience'=>'all','body'=>'Test message','button_label'=>'Open','button_url'=>'https://example.com/'];
 eq(Broadcast::draft($d),$d);
@@ -60,21 +62,22 @@ eq($db->query("SELECT status FROM trh_broadcast_deliveries WHERE campaign_id='$c
 $retry=str_repeat('d',32);Broadcast::enqueue($db,$c,$d,$retry,true);$bot->results=[['ok'=>false,'error_code'=>429,'parameters'=>['retry_after'=>60]]];Broadcast::tick($db,$bot,$c,5,12*3600-10800);
 $r=$db->query("SELECT status,error_code,not_before FROM trh_broadcast_deliveries WHERE campaign_id='$retry'")->fetch();
 eq($r['status'],'pending');eq((int)$r['error_code'],429);eq((int)$r['not_before']>=time()+58,true);
-// Group 0: actual private interaction, not merely an imported or observed identity.
+// Group 0: known private contact outside both chats with active consent.
 $community=new \TeniRusi\Community($db,$bot,$c,static fn()=>time());
 $private=function(int $id)use($community){$community->remember(['message'=>['chat'=>['id'=>$id,'type'=>'private'],'from'=>['id'=>$id,'is_bot'=>false],'date'=>time(),'text'=>'/start notifications']]);};
 $private(201);$private(202);$private(101);
 $community->rememberUser(['id'=>203,'is_bot'=>false,'first_name'=>'Observed']);
-eq(Broadcast::counts($db,$c,'zero'),['members'=>2,'subscribed'=>0]);
+eq(Broadcast::counts($db,$c,'zero'),['members'=>0,'subscribed'=>0]);
 $allow(201,50);
 eq(Broadcast::members($db,$c,'zero'),['201']);
-eq(Broadcast::counts($db,$c,'network'),['members'=>5,'subscribed'=>2]);
+eq(Broadcast::counts($db,$c,'zero'),['members'=>1,'subscribed'=>1]);
+eq(Broadcast::counts($db,$c,'network'),['members'=>4,'subscribed'=>2]);
 $z=$d;$z['audience']='zero';$zk=str_repeat('e',32);
 Broadcast::enqueue($db,$c,$z,$zk);
 $q=$db->prepare('INSERT INTO trh_roster_membership(hub_id,telegram_user_id,is_member,observed_at) VALUES (?,?,1,?)');
 $q->execute(['test_dao','201',$now]);
-eq(Broadcast::counts($db,$c,'zero'),['members'=>1,'subscribed'=>0]);
-eq(Broadcast::counts($db,$c,'network'),['members'=>5,'subscribed'=>2]);
+eq(Broadcast::counts($db,$c,'zero'),['members'=>0,'subscribed'=>0]);
+eq(Broadcast::counts($db,$c,'network'),['members'=>4,'subscribed'=>2]);
 $db->exec("UPDATE trh_broadcast_deliveries SET status='cancelled' WHERE error_code=429 AND status='pending'");
 $bot->calls=[];
 Broadcast::tick($db,$bot,$c,5,12*3600-10800);
@@ -82,7 +85,8 @@ eq(count($bot->calls),0);
 eq($db->query("SELECT status FROM trh_broadcast_deliveries WHERE campaign_id='$zk'")->fetchColumn(),'skipped');
 $db->exec("UPDATE trh_roster_membership SET is_member=0 WHERE telegram_user_id='201'");
 eq(Broadcast::members($db,$c,'zero'),['201']);
-$sub(201,'/unsubscribe',51);eq(Broadcast::counts($db,$c,'zero'),['members'=>2,'subscribed'=>0]);
+$sub(201,'/unsubscribe',51);eq(Broadcast::counts($db,$c,'zero'),['members'=>0,'subscribed'=>0]);
+eq(Broadcast::counts($db,$c,'network'),['members'=>3,'subscribed'=>1]);
 $err=str_repeat('f',32);Broadcast::enqueue($db,$c,$d,$err);
 $bot->results=[['ok'=>false,'error_code'=>400,'description'=>'Bad Request: chat not found']];
 Broadcast::tick($db,$bot,$c,5,12*3600-10800);
