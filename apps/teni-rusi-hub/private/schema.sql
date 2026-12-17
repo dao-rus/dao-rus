@@ -116,6 +116,7 @@ CREATE TABLE trh_net (
     status ENUM('active','disconnected') NOT NULL DEFAULT 'active',
     cleared_at BIGINT UNSIGNED NULL,
     notify TINYINT NOT NULL DEFAULT 1,
+    dao_intro_posted_at BIGINT UNSIGNED NULL,
     PRIMARY KEY (hub_id, telegram_user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE trh_links (

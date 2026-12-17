@@ -158,6 +158,8 @@ final class Hub
             });
             if ($start !== null) {
                 $chat = (string)$m['chat']['id'];
+                // A dedicated admission link must not fall through to the hub or Exchange menu.
+                if ($m['text'] === '/start dao') return $this->network->startDao($chat);
                 $this->network->clearDialog((string)$m['from']['id']);
                 // «Рейтинг хаба» under a summary in the group opens the bot with /start top.
                 if ($m['text'] === '/start top') {

@@ -181,6 +181,65 @@ final class Network
 
     // ---- Entry points from /start -------------------------------------------------------
 
+    /** Dedicated DAO admission, independent of the hub request or Exchange membership. */
+    public function startDao(string $chat): string
+    {
+        if (($result=$this->daoAdmissionGate($chat))!==null) return $result;
+        $dialog=$this->query('SELECT state,updated_at FROM trh_dialogs WHERE hub_id=? AND telegram_user_id=?',[$this->hub(),$chat])->fetch();
+        if ($dialog && in_array($dialog['state'],['intro:story','intro:dao'],true)
+            && (int)$dialog['updated_at']+self::DIALOG_TTL >= $this->now() && $this->canUse($chat)) {
+            $this->setDialog($chat,'intro:dao');
+            $this->introPrompt($chat);
+            return 'start_dao_story';
+        }
+        $this->clearDialog($chat);
+        $this->send($chat,$this->community->addressedTo($chat,"Вы в Приёмной ДАО Русь. Чтобы подать заявку на вступление в закрытый чат-форум ДАО, ознакомьтесь с Кодексом:\n".Hub::CODE."\n\n".Broadcast::ADMISSION_NOTICE."\n\nПосле принятия правил мы попросим вас рассказать о себе участникам ДАО. Решение о вступлении принимают люди, а не бот."),
+            self::buttons([[self::b('Вступить в ДАО','trh:n:join:dao'),self::b('Не сейчас','trh:n:later')]]));
+        return 'start_dao';
+    }
+
+    /** Return a status instead of restarting a submitted application or guessing membership. */
+    private function daoAdmissionGate(string $chat): ?string
+    {
+        $membership=$this->daoStatus($chat);
+        if ($membership==='in') {
+            $this->query('UPDATE trh_net SET dao_intro_posted_at=NULL WHERE hub_id=? AND telegram_user_id=?',[$this->hub(),$chat]);
+            $this->send($chat,'Вы уже состоите в ДАО Русь.');
+            return 'start_dao_member';
+        }
+        if ($membership==='unknown') {
+            $this->send($chat,'Не удалось проверить членство в ДАО через Telegram. Попробуйте открыть ссылку ещё раз позже.');
+            return 'start_dao_unknown';
+        }
+        if ($membership==='none'||$this->entrance()===null) {
+            $this->send($chat,'Приёмная ДАО сейчас недоступна. Напишите сюда, если хотите связаться с организаторами.');
+            return 'start_dao_unavailable';
+        }
+        if ($this->community->excludedAt($chat)!==null||$this->level($chat)==='disconnected') {
+            $this->send($chat,'Сеть ДАО для вас сейчас недоступна. Если считаете это ошибкой, напишите сюда — сообщение придёт организаторам.');
+            return 'start_dao_denied';
+        }
+        $posted=$this->net($chat)['dao_intro_posted_at']??null;
+        if ($posted!==null) {
+            // A confirmed intervening membership ends the old application, so a former member can apply again.
+            $daoHub=null;
+            foreach($this->config['extra_groups']??[] as $g) if(($g['key']??null)==='dao')$daoHub=$g['hub_id']??null;
+            $joined=$daoHub!==null?$this->query('SELECT joined_at FROM trh_roster_membership WHERE hub_id=? AND telegram_user_id=?',[$daoHub,$chat])->fetchColumn():false;
+            if($joined!==false && $joined!==null && (int)$joined>=(int)$posted) {
+                $this->query('UPDATE trh_net SET dao_intro_posted_at=NULL WHERE hub_id=? AND telegram_user_id=?',[$this->hub(),$chat]);
+            } else {
+                $this->send($chat,'Ваш рассказ уже передан участникам ДАО '.Community::date((int)$posted).'. Вы пока не в ДАО. Если хотите уточнить решение или подать новую заявку, ответьте на это сообщение — оно придёт организаторам.');
+                return 'start_dao_submitted';
+            }
+        }
+        return null;
+    }
+
+    private function introPrompt(string $chat): void
+    {
+        $this->send($chat,"Вы приняли правила. Чтобы вступить в ДАО, представьтесь участникам.\n\nРасскажите кратко о себе: как вас зовут, сколько вам лет, где живёте и чем занимаетесь.\n\nЭтот рассказ бот перешлёт в ветку «Приёмная» чата ДАО: его прочтут участники ДАО и решат о вступлении. Бот сам рассказ не хранит. Не хотите публиковать — /skip.");
+    }
+
     public function welcome(string $chat): void
     {
         if ($this->community->excludedAt($chat) !== null || $this->level($chat) === 'disconnected') {
@@ -404,6 +463,8 @@ final class Network
             $this->send($user, 'Не получилось передать рассказ участникам. Он не потерян: его получили организаторы и передадут.');
             return 'intro_post_failed';
         }
+        // Store only the time of confirmed forum delivery, not the story or a fabricated decision.
+        $this->query('UPDATE trh_net SET dao_intro_posted_at=? WHERE hub_id=? AND telegram_user_id=?',[$this->now(),$this->hub(),$user]);
         $this->send($user, '✓ Рассказ передан участникам ДАО в ветку «Приёмная». Когда они решат, вам пришлют ссылку на вступление в чат. Вы пока не в ДАО: вступление — через чат.');
         return 'intro_posted';
     }
@@ -495,6 +556,19 @@ final class Network
             $this->welcome($user);
             return 'net_terms_updated';
         }
+        if ($data === 'trh:n:join:dao') {
+            if ($cb===null||($cb['message']['chat']['type']??null)!=='private'
+                ||(string)($cb['message']['chat']['id']??'')!==$user||($cb['from']['is_bot']??false)) {
+                $answer('Недоступно');return 'net_denied';
+            }
+            if (($result=$this->daoAdmissionGate($user))!==null) { $answer('Приёмная ДАО');return $result; }
+            $this->ensureNet($user);
+            Broadcast::admissionConsent($this->db,$user,$this->now(),$updateId);
+            $this->setDialog($user,'intro:dao');
+            $answer('Расскажите о себе');
+            $this->introPrompt($user);
+            return 'net_joined';
+        }
         if ($data === 'trh:n:join2') {
             if ($cb === null || ($cb['message']['chat']['type'] ?? null) !== 'private'
                 || (string)($cb['message']['chat']['id'] ?? '') !== $user) { $answer('Недоступно'); return 'net_denied'; }
@@ -506,7 +580,7 @@ final class Network
             if ($this->entrance() !== null && $this->daoStatus($user) !== 'in') {
                 $answer('Расскажите о себе');
                 $this->setDialog($user, 'intro:story');
-                $this->send($user, "Вы приняли правила. Чтобы вступить в ДАО, представьтесь участникам.\n\nРасскажите кратко о себе: как вас зовут, сколько вам лет, где живёте и чем занимаетесь.\n\nЭтот рассказ бот перешлёт в ветку «Приёмная» чата ДАО: его прочтут участники ДАО и решат о вступлении. Бот сам рассказ не хранит. Не хотите публиковать — /skip.");
+                $this->introPrompt($user);
                 return 'net_joined';
             }
             $answer('Добро пожаловать');
@@ -625,8 +699,12 @@ final class Network
         if ($text !== null && str_starts_with($text, '/')) { $this->clearDialog($user); return null; }
         $state = (string)$d['state'];
         if ($text === null || $text === '') { $this->send($user, 'Пожалуйста, напишите текстом.'); return 'text_required'; }
-        if ($state === 'intro:story') {
+        if (in_array($state,['intro:story','intro:dao'],true)) {
             if (mb_strlen($text) > self::STORY_MAX) { $this->send($user, 'Длиннее ' . self::STORY_MAX . ' символов — сократите и пришлите ещё раз.'); return 'too_long'; }
+            if ($state==='intro:dao' && ($result=$this->daoAdmissionGate($user))!==null) {
+                if($result!=='start_dao_unknown')$this->clearDialog($user);
+                return $result;
+            }
             $this->clearDialog($user);
             return $this->postStory($user, $text);
         }
