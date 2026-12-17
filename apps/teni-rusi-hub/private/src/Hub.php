@@ -229,8 +229,13 @@ final class Hub
                 $voted = $this->counted(fn() => $this->vote->operatorCommand($m['text'], $operator) ?? '');
                 if ($voted !== '') return $voted;
             }
-            // A Telegram "Reply" is an answer to a relayed message, never an Exchange record.
-            if (!isset($m['reply_to_message'])) {
+            // A private message is not permission to forward it to a human.
+            if ($m['from']['id'] !== $operator) {
+                $contact=$this->explicitContact($m);
+                if ($contact!==null) return $contact;
+            }
+            // Replies to a private questionnaire remain private. Other replies are not Exchange records.
+            if (!isset($m['reply_to_message']) || $this->network->hasAdmissionDialog((string)$m['from']['id'])) {
                 // The persistent keyboard and /find, /who, /me, /menu: no /start needed.
                 if (is_string($m['text'] ?? null)) {
                     $menu = $this->network->menuAction((string)$m['from']['id'], $m['text']);
@@ -249,7 +254,10 @@ final class Hub
                     'text'=>'Команда не распознана. Откройте меню: /start.']);
                 return 'unknown_private_command';
             }
-            return $this->relay($m);
+            if ($m['from']['id'] === $operator) return $this->relay($m);
+            $this->bot->call('sendMessage',['chat_id'=>(string)$m['from']['id'],
+                'text'=>'Это сообщение не переслано. Для связи с организаторами выберите /contact. Другие действия — в меню /start.']);
+            return 'private_message_not_relayed';
         }
         // A message in the hub group: only its number and author are kept, for the reputation counter.
         if (is_array($m)) return $this->counted(fn() => $this->reputation->message($m));
@@ -310,12 +318,32 @@ final class Hub
         return 'operator_decision';
     }
 
+    private const CONTACT_PROMPT = 'Ответьте на это сообщение текстом или вложением. Ваш ответ будет передан организаторам вместе с именем и ником Telegram. Другие сообщения автоматически не пересылаются.';
+
+    /** A one-message contact mode, expressed by the sender, not inferred from private chat. */
+    private function explicitContact(array $m): ?string
+    {
+        $text=is_string($m['text']??null)?trim($m['text']):'';
+        if ($text==='/contact') {
+            $this->bot->call('sendMessage',['chat_id'=>(string)$m['from']['id'],'text'=>self::CONTACT_PROMPT,
+                'reply_markup'=>['force_reply'=>true,'input_field_placeholder'=>'Сообщение организаторам']]);
+            return 'contact_prompt';
+        }
+        // Reply to the explicit, bot-authored prompt; the message may include media.
+        $reply=$m['reply_to_message']??null;
+        if (is_array($reply) && ($reply['from']['is_bot']??false)===true
+            && ($reply['chat']['id']??null)===$m['chat']['id']
+            && ($reply['text']??null)===self::CONTACT_PROMPT
+            && !str_starts_with($text,'/')) return $this->relay($m);
+        return null;
+    }
+
     /** Media that carry a caption, so they can reach the operator as one message with the sender line. */
     private const CAPTIONED = ['photo', 'video', 'document', 'audio', 'animation', 'voice'];
 
     /**
-     * Any other private message to the bot goes to the operator, so nothing written to
-     * the bot is silently lost. Text arrives as one message with a sender line on top,
+     * Explicitly addressed private messages go to the operator; ordinary private messages
+     * are handled by the bot or kept unforwarded. Text arrives with a sender line on top,
      * captioned media as one copy with that line in the caption, anything else (stickers,
      * video notes...) as the line plus a forward. The operator-side message IDs are kept
      * so a Telegram "Reply" from the operator can be delivered back (operatorReply).
