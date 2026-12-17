@@ -123,8 +123,16 @@ final class Hub
             &&($private['chat']['id']??null)===$private['from']['id']
             &&is_int($private['date']??null)&&$private['date']>0&&$private['date']<=$this->now()+60){
             try{
-                if(PortalProfile::activate($this->config,$private['from'])){
-                    $this->bot->call('sendMessage',['chat_id'=>(string)$private['from']['id'],'text'=>'При обращении к Хранителю создан ваш профиль Ядра на основе имени и ника Telegram. Вход: https://daorus.org/auth/profile.php. Это не членство в ДАО и не согласие на оповещения. До первого входа профиль не отображается в каталоге.']);
+                $route=null;
+                $startText=$private['text']??null;
+                if(is_string($startText)&&preg_match('~^/start(?: ([A-Za-z0-9_-]{1,64}))?$~D',$startText,$match)){
+                    $route=$match[1]??'start';
+                    if(!in_array($route,['start','dao','connect','notifications','core','hub','top'],true))$route='other';
+                }
+                // Existing explicit admission callbacks may precede the first /start.
+                if($route===null&&in_array($privateCallback['data']??null,['trh:n:join:dao','trh:n:join2'],true))$route='admission';
+                if(PortalProfile::activate($this->config,$private['from'],$route,$route!==null)){
+                    $this->bot->call('sendMessage',['chat_id'=>(string)$private['from']['id'],'text'=>'При обращении к Хранителю создан ваш профиль Ядра на основе имени и ника Telegram. Вход: https://daorus.org/auth/profile.php. Это не членство в ДАО и не согласие на оповещения. Профиль не отображается в каталоге, пока вы явно не разрешите это в настройках.']);
                 }
             }catch(\Throwable $e){error_log('Portal contact registration failed: '.get_class($e));}
         }
@@ -195,7 +203,7 @@ final class Hub
                     $this->guardianMenu($chat);
                     return 'start_menu';
                 }
-                $this->network->clearDialog((string)$m['from']['id']);
+                if(!$this->network->hasAdmissionDialog((string)$m['from']['id']))$this->network->clearDialog((string)$m['from']['id']);
                 // «Рейтинг хаба» under a summary in the group opens the bot with /start top.
                 if ($m['text'] === '/start top') {
                     $this->network->showTop($chat);
