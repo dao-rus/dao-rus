@@ -270,7 +270,7 @@ final class Network
             $draft['data_json']=$json;
         }
         $this->portalState($chat,'questionnaire');
-        $this->send($chat,"Вы приняли Кодекс. Заполним короткую анкету для вступления в ДАО Русь. Имя возьмём из Telegram.\n\nКаждый ответ сразу сохранится в вашем профиле Ядра. Имя и город видны вошедшим на портал после вашего первого входа; возраст — только вам, прочее по настройкам профиля. После отправки анкету прочтут участники закрытой ветки «Приёмная» ДАО. Прекратить опрос — /skip; уже заполненный профиль останется.");
+        $this->send($chat,"Вы приняли Кодекс. Заполним короткую анкету для вступления в ДАО Русь. Имя возьмём из Telegram.\n\nКаждый ответ сразу сохранится в вашем профиле Ядра. Имя и город видны вошедшим на портал только с вашего разрешения в настройках профиля; возраст — только вам, прочее по настройкам профиля. После отправки анкету прочтут участники закрытой ветки «Приёмная» ДАО. Прекратить опрос — /skip; уже заполненный профиль останется.");
         $this->resumeAdmissionProfile($chat,$draft);
     }
 
@@ -686,7 +686,6 @@ final class Network
             }
             if (($result=$this->daoAdmissionGate($user))!==null) { $answer('Приёмная ДАО');return $result; }
             $this->ensureNet($user);
-            Broadcast::admissionConsent($this->db,$user,$this->now(),$updateId);
             if($draft=$this->pendingAdmissionProfile($user)){
                 $answer('Продолжим анкету');$this->introPrompt($user);return 'intro_profile_review';
             }
@@ -700,7 +699,6 @@ final class Network
                 || (string)($cb['message']['chat']['id'] ?? '') !== $user) { $answer('Недоступно'); return 'net_denied'; }
             if ($this->community->excludedAt($user) !== null && !$this->community->isMember($user)) { $answer('Недоступно'); return 'net_denied'; }
             $this->ensureNet($user);
-            Broadcast::admissionConsent($this->db,$user,$this->now(),$updateId);
             // The DAO is its chat, and the bot cannot let anyone into it. A newcomer introduces himself to the
             // people there (topic «Приёмная»); they decide and send him the invitation. No «welcome», no menu yet.
             if ($this->entrance() !== null && $this->daoStatus($user) !== 'in') {
