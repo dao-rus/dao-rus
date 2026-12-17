@@ -143,6 +143,7 @@ final class Hub
         } catch (\Throwable $e) { error_log('roster observation failed'); }
         try {
             require_once __DIR__.'/Broadcast.php';
+            if (($choice=$this->guardianLink($update)) !== null) return $choice;
             if (($subscription=Broadcast::subscription($this->db,$this->bot,$update)) !== null) {
                 $m=$update['message']??null;
                 if (in_array($subscription,['broadcast_contact_active','broadcast_notice_prompt'],true)
@@ -428,6 +429,35 @@ final class Hub
      * Answers /start in every state so the applicant is never left without a reply.
      * A still-open request gets the rules again; any other state gets one status line.
      */
+    private function guardianLink(array $u): ?string
+    {
+        $m=$u['message']??null;$cb=$u['callback_query']??null;$event=$u['update_id']??null;
+        $data=$cb['data']??null;$text=$m['text']??null;
+        $choice=is_string($data)&&in_array($data,['trh:guardian:connect','trh:guardian:decline'],true);
+        if(!$choice&&!in_array($text,['/start connect','/network','/disconnect'],true))return null;
+        $from=$choice?($cb['from']??null):($m['from']??null);
+        $chat=$choice?($cb['message']['chat']??null):($m['chat']??null);
+        if(!is_int($event)||$event<0||!self::userId($from['id']??null)||($from['is_bot']??false)
+            ||($chat['type']??null)!=='private'||($chat['id']??null)!==$from['id'])return 'ignored';
+        if($choice&&!is_string($cb['id']??null))return 'ignored';
+        if(!$choice&&(!is_int($m['date']??null)||$m['date']<=0||$m['date']>$this->now()+60))return 'ignored';
+        $id=(string)$from['id'];
+        if($choice||$text==='/disconnect'){
+            $state=$data==='trh:guardian:connect'?'connected':'declined';
+            $this->query("UPDATE trh_people SET guardian_link_status=?,guardian_link_event=? WHERE hub_id=? AND telegram_user_id=? AND (guardian_link_event IS NULL OR guardian_link_event<?)",
+                [$state,$event,$this->config['hub_id'],$id,$event]);
+            $state=$this->query('SELECT guardian_link_status FROM trh_people WHERE hub_id=? AND telegram_user_id=?',[$this->config['hub_id'],$id])->fetchColumn();
+            if($choice)$this->bot->call('answerCallbackQuery',['callback_query_id'=>$cb['id'],'text'=>'Решение сохранено.']);
+            $this->bot->call('sendMessage',['chat_id'=>$id,'text'=>$state==='connected'?'Связь с сетью включена. Это не членство в ДАО и не разрешение на оповещения.':'Отказ от связи сохранён. Профиль и членство не изменены. Инициативные сообщения сети приостановлены. Вернуться: /network.']);
+            return 'guardian_link_choice';
+        }
+        $state=$this->query('SELECT guardian_link_status FROM trh_people WHERE hub_id=? AND telegram_user_id=?',[$this->config['hub_id'],$id])->fetchColumn();
+        $this->bot->call('sendMessage',['chat_id'=>$id,'text'=>'Личный контакт с Хранителем установлен. Участие в сети: '.match($state){'connected'=>'подключено','declined'=>'отказ сохранён',default=>'не выбрано'}.'. Подключение не означает вступление в ДАО. Оповещения настраиваются отдельно: /notifications.',
+            'reply_markup'=>['inline_keyboard'=>[[['text'=>'Подключить сеть','callback_data'=>'trh:guardian:connect'],['text'=>'Не участвовать','callback_data'=>'trh:guardian:decline']]]]]);
+        if($text==='/start connect')$this->finishContact($id,null,(int)$m['date']);
+        return 'broadcast_contact_active';
+    }
+
     private function guardianMenu(string $chatId): void
     {
         $this->bot->call('sendMessage',['chat_id'=>$chatId,
