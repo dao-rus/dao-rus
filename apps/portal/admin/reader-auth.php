@@ -123,16 +123,16 @@ function reader_register(PDO $db,array $p): void {
     try {
         $q=$db->prepare('INSERT INTO portal_readers(telegram_user_id,oidc_subject,display_name,username,created_at,last_login_at) VALUES (?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE telegram_user_id=telegram_user_id');
         $q->execute([$p['id'],$p['subject'],$p['name'],$p['username']]);
-        $q=$db->prepare('SELECT oidc_subject FROM portal_readers WHERE telegram_user_id=? FOR UPDATE');
-        $q->execute([$p['id']]);$sub=$q->fetchColumn();
-        if($sub===false||($sub!==null&&(!is_string($sub)||!hash_equals($sub,$p['subject']))))throw new RuntimeException('Reader identity conflict');
+        $q=$db->prepare('SELECT oidc_subject,bot_contact_at FROM portal_readers WHERE telegram_user_id=? FOR UPDATE');
+        $q->execute([$p['id']]);$row=$q->fetch();$sub=$row['oidc_subject']??null;
+        if(!$row||($sub!==null&&(!is_string($sub)||!hash_equals($sub,$p['subject']))))throw new RuntimeException('Reader identity conflict');
         $q=$db->prepare('UPDATE portal_readers SET oidc_subject=?,display_name=?,username=?,last_login_at=UTC_TIMESTAMP() WHERE telegram_user_id=?');
         $q->execute([$p['subject'],$p['name'],$p['username'],$p['id']]);
         $q=$db->prepare('SELECT public_id FROM portal_reader_network WHERE telegram_user_id=?');
         $q->execute([$p['id']]);
         if(!$q->fetchColumn()){
-            $q=$db->prepare('INSERT INTO portal_reader_network(telegram_user_id,public_id,updated_at) VALUES (?,?,UTC_TIMESTAMP())');
-            $q->execute([$p['id'],bin2hex(random_bytes(16))]);
+            $q=$db->prepare('INSERT INTO portal_reader_network(telegram_user_id,public_id,catalog_visible,updated_at) VALUES (?,?,?,UTC_TIMESTAMP())');
+            $q->execute([$p['id'],bin2hex(random_bytes(16)),(int)($row['bot_contact_at']===null)]);
         }
         $db->commit();
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
