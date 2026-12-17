@@ -51,17 +51,88 @@ function reader_avatar_download(string $url): ?string {
     }
     return null;
 }
-function reader_avatar_sync(PDO $db,array $p): string {
-    // Preserve the last saved photo if Telegram fails or shares no photo.
-    // Retry automatically on the next successful login.
+// A second, server-side transport avoids the Telegram CDN and browser CORS.
+// The URL is built exclusively from the private bot token and validated Bot API file path.
+function reader_avatar_bot_request(string $token,string $operation,array $params,int $ms): ?string {
+    if(!preg_match('/^[1-9][0-9]*:[A-Za-z0-9_-]+$/D',$token)||$ms<100)return null;
+    $download=$operation==='file';
+    if($download){
+        $path=$params['file_path']??null;
+        if(!is_string($path)||!preg_match('~^photos/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)$~Di',$path))return null;
+        $url='https://api.telegram.org/file/bot'.$token.'/'.$path;
+    }else{
+        if(!in_array($operation,['getUserProfilePhotos','getFile'],true))return null;
+        $url='https://api.telegram.org/bot'.$token.'/'.$operation;
+    }
+    $limit=$download?2097152:65536;
+    $ch=curl_init($url);$data='';
+    $options=[CURLOPT_RETURNTRANSFER=>false,CURLOPT_FOLLOWLOCATION=>false,
+        CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS,CURLOPT_CONNECTTIMEOUT_MS=>min(2000,$ms),CURLOPT_TIMEOUT_MS=>$ms,
+        CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,
+        CURLOPT_WRITEFUNCTION=>static function($ch,string $chunk)use(&$data,$limit):int {
+            if(strlen($data)+strlen($chunk)>$limit)return 0;
+            $data.=$chunk;return strlen($chunk);
+        }];
+    if(!$download)$options += [CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json'],
+        CURLOPT_POSTFIELDS=>json_encode($params,JSON_THROW_ON_ERROR)];
+    curl_setopt_array($ch,$options);
+    $ok=curl_exec($ch);$status=curl_getinfo($ch,CURLINFO_RESPONSE_CODE);curl_close($ch);
+    return $ok&&$status===200?$data:null;
+}
+function reader_avatar_bot_photo(string $id,?callable $request=null): ?string {
+    if(!preg_match('/^[1-9][0-9]{0,15}$/D',$id)||(int)$id>4503599627370495)return null;
+    if($request===null){
+        if(!defined('PRIVATE_DIR'))return null;
+        $root=dirname(PRIVATE_DIR,2).'/teni-rusi-hub-private';
+        if(!is_file($root.'/src/Bootstrap.php'))return null;
+        require_once $root.'/src/Bootstrap.php';
+        $token=\TeniRusi\configuration()['bot_token']??null;
+        if(!is_string($token))return null;
+        $request=static fn($op,$args,$ms)=>reader_avatar_bot_request($token,$op,$args,$ms);
+    }
+    $deadline=microtime(true)+6;
+    $call=static function(string $op,array $args)use($request,$deadline): ?string {
+        $ms=(int)(($deadline-microtime(true))*1000);
+        return $ms>=100?$request($op,$args,$ms):null;
+    };
+    $json=static function(?string $raw): array {
+        if($raw===null)return [];
+        $r=json_decode($raw,true,32);
+        return is_array($r)&&($r['ok']??false)===true&&is_array($r['result']??null)?$r['result']:[];
+    };
+    $r=$json($call('getUserProfilePhotos',['user_id'=>(int)$id,'limit'=>1]));
+    $sizes=$r['photos'][0]??null;
+    if(!is_array($sizes))return null;
+    // Prefer the smallest photo at least 256 px, otherwise the largest available.
+    $best=null;$rank=PHP_INT_MAX;
+    foreach($sizes as $p){
+        if(!is_array($p)||!is_string($p['file_id']??null)||strlen($p['file_id'])>512
+            ||!is_int($p['width']??null)||!is_int($p['height']??null))continue;
+        $side=min($p['width'],$p['height']);
+        if($side<1||$side>2048||max($p['width'],$p['height'])>2048||($p['file_size']??0)>2097152)continue;
+        $n=$side>=256?$side:10000-$side;
+        if($n<$rank){$rank=$n;$best=$p['file_id'];}
+    }
+    if($best===null)return null;
+    $r=$json($call('getFile',['file_id'=>$best]));
+    $path=$r['file_path']??null;
+    if(!is_string($path)||!preg_match('~^photos/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)$~Di',$path)||($r['file_size']??0)>2097152)return null;
+    $raw=$call('file',['file_path'=>$path]);
+    return $raw!==null?reader_avatar_webp($raw):null;
+}
+function reader_avatar_sync(PDO $db,array $p,?callable $botPhoto=null,?callable $oidcPhoto=null): string {
+    // Only the verified current account is supplied by the login callback.
+    // Keep an existing photo on failure; never alter network visibility.
+    $picture=$p['picture']??null;
+    $url=reader_avatar_url($picture);
+    $status=$picture===null||$picture===''?'missing':($url===null?'unsupported':'download_failed');
     try{
-        $picture=$p['picture']??null;
-        if($picture===null||$picture==='')return 'missing';
-        if(reader_avatar_url($picture)===null)return 'unsupported';
-        if(($photo=reader_avatar_download($picture))===null)return 'download_failed';
+        $photo=$url!==null?($oidcPhoto??'reader_avatar_download')($url):null;
+        if($photo===null)$photo=($botPhoto??'reader_avatar_bot_photo')($p['id']);
+        if($photo===null)return $status;
         reader_avatar_store($db,$p['id'],$photo);
         return 'saved';
-    }catch(Throwable $e){error_log('Reader avatar sync failed: '.get_class($e));return 'download_failed';}
+    }catch(Throwable $e){error_log('Reader avatar sync failed: '.get_class($e));return $status;}
 }
 function reader_avatar_store(PDO $db,string $id,string $photo): void {
     if(reader_avatar_read($db,$id)===$photo)return;
