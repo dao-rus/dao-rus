@@ -545,11 +545,11 @@ final class Hub
         return [
             'chat_id' => $r['offer_target'],
             'text' => $this->community->addressedTo($r['telegram_user_id'],$prefix . $this->config['title'] . "\n\n" . self::CODE .
-                "\n\nЭто правила общения в хабе. Согласие не означает вступления в ДАО Русь.\n\n" . Broadcast::ADMISSION_NOTICE . "\n\nВы принимаете эти условия?\n\nЕсли кнопка не отвечает, подождите несколько минут: возможны задержки из-за перебоев в доступе к Telegram"),
+                "\n\nЭто правила общения в хабе. Согласие не означает вступления в ДАО Русь.\n\n" . Broadcast::ADMISSION_NOTICE . "\n\nВы принимаете эти условия?\n\nЧтобы Приёмная могла писать вам и после вступления, отдельно откройте личную связь с ботом по кнопке ниже и нажмите Start (Запустить), если Telegram предложит. Это не заменяет принятие правил.\n\nЕсли кнопка не отвечает, подождите несколько минут: возможны задержки из-за перебоев в доступе к Telegram"),
             'reply_markup' => ['inline_keyboard' => [[
                 ['text' => 'Принимаю', 'callback_data' => 'trh:a2:' . $r['id']],
                 ['text' => 'Не принимаю', 'callback_data' => 'trh:r:' . $r['id']],
-            ]]],
+            ], [Broadcast::contactButton()]]],
         ];
     }
 

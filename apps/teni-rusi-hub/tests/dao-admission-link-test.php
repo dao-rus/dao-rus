@@ -24,7 +24,7 @@ final class DaoFakeBot implements Bot{
     }
 }
 function eq($a,$b):void{if($a!==$b)throw new RuntimeException('Assertion failed: '.json_encode([$a,$b],JSON_UNESCAPED_UNICODE));}
-$c=['hub_id'=>'test-hub','chat_id'=>'-1001234567890','operator_chat_id'=>999,'extra_groups'=>[['key'=>'dao','hub_id'=>'test-dao','chat_id'=>'-1001234567891','entrance_thread_id'=>42]]];
+$c=['hub_id'=>'test-hub','title'=>'Test hub','chat_id'=>'-1001234567890','operator_chat_id'=>999,'extra_groups'=>[['key'=>'dao','hub_id'=>'test-dao','chat_id'=>'-1001234567891','entrance_thread_id'=>42]]];
 $bot=new DaoFakeBot();$now=time();$hub=new Hub($db,$bot,$c,static fn()=>$now);
 $event=0;
 $msg=static function(int $id,string $text)use($hub,$now,&$event):string{
@@ -66,4 +66,15 @@ $db->exec("INSERT INTO trh_net(hub_id,telegram_user_id,accepted_at,code_version)
 eq($msg(104,'/start dao'),'start_dao');
 $db->exec("INSERT INTO trh_exclusions(hub_id,telegram_user_id,excluded_at) VALUES ('test-hub','105',1)");
 eq($msg(105,'/start dao'),'start_dao_denied');
-echo "DAO admission link tests: OK (fake bot; no live messages)\n";
+// The activation link is visible before approval, even when Telegram later closes the temporary chat.
+$offer=(new ReflectionMethod($hub,'offerMessage'))->invoke($hub,['id'=>str_repeat('a',32),'telegram_user_id'=>'106','offer_target'=>'106']);
+eq($offer['reply_markup']['inline_keyboard'][1][0],\TeniRusi\Broadcast::contactButton());
+eq($offer['reply_markup']['inline_keyboard'][0][0]['text'],'Принимаю');
+eq($offer['reply_markup']['inline_keyboard'][0][1]['text'],'Не принимаю');
+$network=(new ReflectionProperty($hub,'network'))->getValue($hub);
+$bot->calls=[];
+$network->greeting('106');
+eq(count($bot->calls),2);
+eq(isset($bot->calls[0][1]['reply_markup']['keyboard']),true);
+eq($bot->calls[1][1]['reply_markup']['inline_keyboard'][0][0],\TeniRusi\Broadcast::contactButton());
+echo "DAO admission link and hub activation tests: OK (fake bot; no live messages)\n";

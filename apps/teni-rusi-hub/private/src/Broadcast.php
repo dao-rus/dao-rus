@@ -9,6 +9,12 @@ final class Broadcast
     public const ADMISSION_NOTICE = 'Вступая в сообщество, вы соглашаетесь получать от бота Приёмной служебные сообщения о деятельности сообщества, важных событиях и организационных вопросах. Это не новостная и не рекламная рассылка. Отказаться от необязательных оповещений можно командой /unsubscribe.';
     public const EXISTING_NOTICE = 'Приёмная ДАО Русь может присылать служебные сообщения о деятельности сообщества, важных событиях и организационных вопросах. Сообщения отправляются по необходимости, а не по расписанию. Это не новостная и не рекламная рассылка. Отказаться от необязательных оповещений можно командой /unsubscribe.';
 
+    public const CONTACT_URL = 'https://t.me/Daorus_bot?start=connect';
+    public const CONTACT_LABEL = 'Активировать личную связь с Приёмной';
+    public static function contactButton(): array {
+        return ['text'=>self::CONTACT_LABEL,'url'=>self::CONTACT_URL];
+    }
+
     public const AUDIENCES = ['all'=>'Все участники чатов','dao'=>'ДАО Русь (весь чат-форум)','hub'=>'Хаб (весь чат)','both'=>'Участники обоих чатов','dao-only'=>'Только ДАО Русь','hub-only'=>'Только хаб','zero'=>'Группа 0','network'=>'Вся сеть, включая группу 0'];
 
     public static function draft(array $in): array
@@ -101,10 +107,19 @@ final class Broadcast
         if (!is_array($m)||($m['chat']['type']??null)!=='private'||!Hub::userId($m['from']['id']??null)
             ||($m['from']['is_bot']??false)||($m['chat']['id']??null)!==$m['from']['id']) return null;
         $text=$m['text']??null;
-        if (!in_array($text,['/start notifications','/notifications','/subscribe','/unsubscribe'],true)) return null;
+        if (!in_array($text,['/start connect','/start notifications','/notifications','/subscribe','/unsubscribe'],true)) return null;
         $at=$m['date']??null;
         if (!is_int($at)||$at<=0||$at>time()+60) return null;
         $id=(string)$m['from']['id'];
+        if($text==='/start connect'){
+            $q=$db->prepare('SELECT opted_in FROM trh_broadcast_subscriptions WHERE telegram_user_id=?');
+            $q->execute([$id]);$permission=$q->fetchColumn();
+            if((int)$permission===1){
+                $bot->call('sendMessage',['chat_id'=>$id,'text'=>'Личная связь с Приёмной активирована. Служебные оповещения разрешены. Чтобы связаться с организаторами, напишите сюда.']);
+                return 'broadcast_contact_active';
+            }
+            // Opening a conversation does not grant or restore consent. The normal confirmation below does.
+        }
         if($text!=='/unsubscribe'){
             $bot->call('sendMessage',['chat_id'=>$id,'text'=>self::EXISTING_NOTICE,'reply_markup'=>['inline_keyboard'=>[[['text'=>'Разрешить оповещения','callback_data'=>'trh:notice:allow:v1']]]]]);
             return 'broadcast_notice_prompt';

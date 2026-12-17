@@ -38,6 +38,14 @@ Broadcast::admissionConsent($db,'103',$now,3);
 $sub(103,'/unsubscribe',4);
 Broadcast::admissionConsent($db,'103',$now,5);
 eq($sub(103,'/subscribe',6),'broadcast_notice_prompt');
+// Explicit activation does not change subscription state; opt-outs still require a new confirmation.
+eq($sub(103,'/start connect',61),'broadcast_notice_prompt');
+eq((int)$db->query("SELECT opted_in FROM trh_broadcast_subscriptions WHERE telegram_user_id='103'")->fetchColumn(),0);
+eq($sub(104,'/start connect',62),'broadcast_notice_prompt');
+eq((int)$db->query("SELECT COUNT(*) FROM trh_broadcast_subscriptions WHERE telegram_user_id='104'")->fetchColumn(),0);
+eq($sub(102,'/start connect',63),'broadcast_contact_active');
+eq((int)$db->query("SELECT opted_in FROM trh_broadcast_subscriptions WHERE telegram_user_id='102'")->fetchColumn(),1);
+eq(Broadcast::contactButton(),['text'=>'Активировать личную связь с Приёмной','url'=>'https://t.me/Daorus_bot?start=connect']);
 
 eq(Broadcast::counts($db,$c,'all'),['members'=>3,'subscribed'=>2]);
 eq(Broadcast::members($db,$c,'hub-only'),['101']);

@@ -276,6 +276,9 @@ final class Network
             "Что мы храним: ваш Telegram ID, имя и @username, ваши записи и дату согласия с правилами. " .
             "Разговоры людей друг с другом хаб не видит и не хранит. Любую запись можно снять в «Мои записи».\n\n" .
             'Первая запись одной фразой: нажмите «Мне нужно» или «У меня есть» внизу.', self::keyboard());
+        // Keep the Exchange reply keyboard; Telegram requires a separate message for an inline URL button.
+        $this->send($chat,'Чтобы Приёмная могла писать вам после вступления, активируйте личную связь с ботом. Нажмите кнопку, затем Start (Запустить), если Telegram предложит. Это не меняет ваше согласие на оповещения.',
+            self::buttons([[Broadcast::contactButton()]]));
     }
 
     /** A press on the persistent keyboard (or /find, /who, /me, /menu). Null when the text is not a menu item. */
