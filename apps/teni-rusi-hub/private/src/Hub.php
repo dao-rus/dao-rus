@@ -590,7 +590,6 @@ final class Hub
                 [$r['id'], $r['hub_id'], $r['telegram_user_id'], self::CODE_VERSION, $this->now()]);
             $this->query('INSERT INTO trh_memberships(hub_id,telegram_user_id,latest_consent_id) VALUES (?,?,?) ON DUPLICATE KEY UPDATE latest_consent_id=VALUES(latest_consent_id)',
                 [$r['hub_id'], $r['telegram_user_id'], $r['id']]);
-            Broadcast::admissionConsent($this->db,$r['telegram_user_id'],$this->now(),$updateId);
             if ($this->community->excludedAt($r['telegram_user_id']) !== null) {
                 // Previously excluded: consent is kept, the operator decides on admission.
                 $this->query("UPDATE trh_requests SET status='needs_review',outcome='excluded_review',decision_reason='accepted',accepted_at=?,offer_state='none' WHERE id=?", [$this->now(), $r['id']]);
@@ -630,7 +629,7 @@ final class Hub
     private function contactPrompt(array $r,string $target,bool $reminder=false): array
     {
         $text=($reminder?"Напоминание: Кодекс уже принят. Ваша заявка ожидает завершения.":"Правила приняты.").
-            "\n\nЧтобы получать сообщения от Приёмной после вступления, активируйте личную связь с ботом. Если Telegram предложит — нажмите Start (Запустить).".
+            "\n\nЧтобы Хранитель мог отвечать вам в личном чате после вступления, активируйте личную связь с ботом. Оповещения разрешаются отдельно. Если Telegram предложит — нажмите Start (Запустить).".
             "\n\nЕсли не хотите подключать связь, выберите «Вступить без активации». Пока вы не выберете один из вариантов, заявка останется в ожидании.";
         return $this->bot->call('sendMessage',['chat_id'=>$target,
             'text'=>$this->community->addressedTo($r['telegram_user_id'],$text),
