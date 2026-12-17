@@ -11,7 +11,7 @@ foreach (['roster','broadcast'] as $name) {
     $sql=str_replace('CREATE TABLE IF NOT EXISTS','CREATE TEMPORARY TABLE',$sql);
     foreach(array_filter(array_map('trim',explode(';',$sql))) as $stmt)$db->exec($stmt);
 }
-$db->exec("CREATE TEMPORARY TABLE trh_people (hub_id VARCHAR(64) NOT NULL, telegram_user_id VARCHAR(20) NOT NULL, first_name VARCHAR(255) NOT NULL DEFAULT '',last_name VARCHAR(255) NULL, username VARCHAR(64) NULL, updated_at BIGINT UNSIGNED NOT NULL, private_contact_at BIGINT UNSIGNED NULL, PRIMARY KEY(hub_id,telegram_user_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+$db->exec("CREATE TEMPORARY TABLE trh_people (hub_id VARCHAR(64) NOT NULL, telegram_user_id VARCHAR(20) NOT NULL, first_name VARCHAR(255) NOT NULL DEFAULT '',last_name VARCHAR(255) NULL, username VARCHAR(64) NULL, updated_at BIGINT UNSIGNED NOT NULL, private_contact_at BIGINT UNSIGNED NULL, guardian_link_status ENUM('connected','declined') NULL, guardian_link_event BIGINT UNSIGNED NULL, PRIMARY KEY(hub_id,telegram_user_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 $db->exec('ALTER TABLE trh_broadcast_deliveries ADD COLUMN error_detail VARCHAR(512) NULL');
 $db->exec('ALTER TABLE trh_broadcast_deliveries ADD COLUMN retry_count INT UNSIGNED NOT NULL DEFAULT 0');
 function eq($a,$b):void{if($a!==$b)throw new RuntimeException('Assertion failed: '.json_encode([$a,$b]));}
