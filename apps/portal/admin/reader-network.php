@@ -6,6 +6,21 @@ function rn_settings(PDO $db,string $id): array {
     $q=$db->prepare('SELECT public_id,show_avatar,show_contact FROM portal_reader_network WHERE telegram_user_id=?');
     $q->execute([$id]);return $q->fetch()?:['public_id'=>null,'show_avatar'=>0,'show_contact'=>0];
 }
+// Called within the existing locked account transaction; never reset privacy flags.
+function rn_ensure_id(PDO $db,string $id): void {
+    $q=$db->prepare('SELECT public_id FROM portal_reader_network WHERE telegram_user_id=?');
+    $q->execute([$id]);if($q->fetchColumn()!==false)return;
+    $q=$db->prepare('INSERT INTO portal_reader_network(telegram_user_id,public_id,updated_at) VALUES (?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE telegram_user_id=telegram_user_id');
+    $q->execute([$id,bin2hex(random_bytes(16))]);
+    $q=$db->prepare('SELECT public_id FROM portal_reader_network WHERE telegram_user_id=?');
+    $q->execute([$id]);if($q->fetchColumn()===false)throw new RuntimeException('Missing network ID');
+}
+// Repair previously saved cities without publishing accounts with no city.
+function rn_repair_city_ids(PDO $db): int {
+    $ids=$db->query("SELECT r.telegram_user_id FROM portal_readers r JOIN portal_reader_profiles p ON p.telegram_user_id=r.telegram_user_id LEFT JOIN portal_reader_network n ON n.telegram_user_id=r.telegram_user_id WHERE p.residence_key IS NOT NULL AND p.residence_name<>'' AND n.telegram_user_id IS NULL")->fetchAll(PDO::FETCH_COLUMN);
+    foreach($ids as $id)rn_ensure_id($db,(string)$id);
+    return count($ids);
+}
 function rn_save(PDO $db,string $id,array $post): void {
     $flags=[];
     foreach(['show_avatar','show_contact'] as $k){
