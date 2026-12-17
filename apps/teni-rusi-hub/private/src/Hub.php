@@ -124,7 +124,7 @@ final class Hub
             &&is_int($private['date']??null)&&$private['date']>0&&$private['date']<=$this->now()+60){
             try{
                 if(PortalProfile::activate($this->config,$private['from'])){
-                    $this->bot->call('sendMessage',['chat_id'=>(string)$private['from']['id'],'text'=>'При обращении в Приёмную создан ваш профиль Ядра на основе имени и ника Telegram. Вход: https://daorus.org/auth/profile.php. Это не членство в ДАО и не согласие на оповещения. До первого входа профиль не отображается в каталоге.']);
+                    $this->bot->call('sendMessage',['chat_id'=>(string)$private['from']['id'],'text'=>'При обращении в Приёмную создан ваш профиль Ядра на основе имени и ника Telegram. Вход: https://daorus.org/auth/profile.php. Это не членство в ДАО и не согласие на оповещения. Профиль появится в каталоге после первого входа на сайт или после того, как вы укажете город.']);
                 }
             }catch(\Throwable $e){error_log('Portal contact registration failed: '.get_class($e));}
         }
