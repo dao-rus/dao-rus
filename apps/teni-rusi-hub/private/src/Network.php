@@ -241,24 +241,34 @@ final class Network
         return null;
     }
 
-    private function introPrompt(string $chat): void
+    private function introPrompt(string $chat,bool $edit=false): void
     {
         $draft=$this->pendingAdmissionProfile($chat);
         if(!$draft){
             $id=bin2hex(random_bytes(16));
+            $data=['_v'=>2]+($edit?['_edit'=>true]:PortalProfile::known($this->config,$chat));
+            $json=json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
             $this->query('INSERT INTO trh_admission_profiles(id,hub_id,telegram_user_id,story,data_json,created_at) VALUES (?,?,?,NULL,?,?)',
-                [$id,$this->hub(),$chat,'{"_v":2}',$this->now()]);
-            $draft=['id'=>$id,'data_json'=>'{"_v":2}','story'=>null];
+                [$id,$this->hub(),$chat,$json,$this->now()]);
+            $draft=['id'=>$id,'data_json'=>$json,'story'=>null];
         }
         $data=json_decode($draft['data_json'],true,512,JSON_THROW_ON_ERROR);
         if(($data['_v']??null)!==2){
             // Legacy draft: retain it as an optional reference but require new explicit field answers.
-            $data=['_v'=>2];$json=json_encode($data,JSON_THROW_ON_ERROR);
+            $data=['_v'=>2]+PortalProfile::known($this->config,$chat);$json=json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
             $this->query("UPDATE trh_admission_profiles SET data_json=? WHERE id=? AND state='pending'",[$json,$draft['id']]);
             $draft['data_json']=$json;
         }
+        if(empty($data['_edit'])){
+            $data+=PortalProfile::known($this->config,$chat);
+            $json=json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+            if($json!==$draft['data_json']){
+                $this->query("UPDATE trh_admission_profiles SET data_json=? WHERE id=? AND state='pending'",[$json,$draft['id']]);
+                $draft['data_json']=$json;
+            }
+        }
         $this->portalState($chat,'questionnaire');
-        $this->send($chat,"Вы приняли Кодекс. Заполним короткую анкету для вступления в ДАО Русь. Имя возьмём из Telegram.\n\nКаждый ответ сразу сохранится в вашем профиле Ядра. Как только вы укажете город, ваше имя и город будут видны вошедшим на портал, даже если вы сами ещё не посещали сайт; поле города можно очистить в личном кабинете; возраст — только вам, прочее по настройкам профиля. После отправки анкету прочтут участники закрытой ветки «Приёмная» ДАО. Прекратить опрос — /skip; уже заполненный профиль останется.");
+        $this->send($chat,"Познакомимся. Ответы сохраняются в профиле Ядра; имя и город видны вошедшим на портал. Возраст — только вам, навыки — по настройкам профиля. Анкета в закрытую Приёмную отправляется только с вашего согласия. Пропустить вопрос — «—», закончить — /skip.",['reply_markup'=>['remove_keyboard'=>true]]);
         $this->resumeAdmissionProfile($chat,$draft);
     }
 
@@ -302,10 +312,10 @@ final class Network
                 $this->resumeAdmissionProfile($user,$draft);return $next===null?'intro_profile_review':'intro_profile_question';
             }
             try{$value=AdmissionProfile::answer($next,$text);}
-            catch(\InvalidArgumentException $e){$this->send($user,$e->getMessage());return 'intro_profile_invalid';}
+            catch(\InvalidArgumentException $e){$this->send($user,$e->getMessage().' Или «—».');return 'intro_profile_invalid';}
             try{
-                // A blank optional biography is not a request to erase the previously authored one.
-                if($next!=='bio'||$value!=='')PortalProfile::answer($this->config,$user,$next,$value);
+                // Skipping a question must never erase a previously saved field.
+                if($value!==null)PortalProfile::answer($this->config,$user,$next,$value);
             }catch(\Throwable $e){
                 error_log('Portal admission answer failed: '.get_class($e));
                 $this->send($user,'Не удалось сохранить ответ в профиле. Пожалуйста, повторите этот ответ позже.');
@@ -338,7 +348,7 @@ final class Network
         $q=$this->query("DELETE FROM trh_admission_profiles WHERE id=? AND hub_id=? AND telegram_user_id=? AND state='pending'",[$id,$this->hub(),$user]);
         if($q->rowCount()!==1){$answer('Анкета уже обработана.');return 'intro_profile_stale';}
         $this->clearDialog($user);
-        if($choice==='e'){$answer('Заполните анкету заново');$this->introPrompt($user);return 'intro_profile_edit';}
+        if($choice==='e'){$answer('Заполните анкету заново');$this->introPrompt($user,true);return 'intro_profile_edit';}
         if($choice==='x'){$this->portalState($user,'declined');$answer('Отменено');$this->send($user,'Заявка отменена. Профиль и уже сохранённые ответы остаются. Анкета не отправлена.');return 'intro_profile_cancel';}
         $answer('Отправляю анкету');
         $result=$this->postStory($user,AdmissionProfile::preview($data));
@@ -353,7 +363,7 @@ final class Network
             return;
         }
         if ($this->syncDao($chat)) { $this->menu($chat); return; }
-        $this->send($chat, $this->community->addressedTo($chat,"Вы в Приёмной ДАО Русь. ДАО — сообщество людей, которые находят друг друга по делам и интересам.\n\nВступая, вы принимаете правила — Кодекс:\n" . Hub::CODE . "\n\n" . Broadcast::ADMISSION_NOTICE . "\n\nИмя и контакты не раскрываются, пока оба не согласятся на знакомство."),
+        $this->send($chat, $this->community->addressedTo($chat,"Приёмная ДАО Русь. Кодекс:\n" . Hub::CODE . "\n\n" . Broadcast::ADMISSION_NOTICE),
             self::buttons([[self::b('Вступить в ДАО', 'trh:n:join2'), self::b('Не сейчас', 'trh:n:later')]]));
     }
 
@@ -366,22 +376,55 @@ final class Network
             self::keyboard());
     }
 
-    /**
-     * Sent once to someone who has just accepted the Code for the hub group: tells plainly that the
-     * hub is also a network, what is stored and shown, and invites a first record. Nothing is created
-     * for the person here; they are already counted through their group membership (canUse).
-     */
+    /** After confirmed hub admission and private activation, collect profile facts only. */
     public function greeting(string $chat): void
     {
-        $this->send($chat, "Добро пожаловать. Это не только чат: хаб «Тени Руси» строит сеть, где люди находят друг друга по делам и интересам.\n\n" .
-            "Скажу прямо: сейчас нас мало, и совпадение с вашей записью маловероятно. Сеть начинает работать, когда в ней достаточно людей, " .
-            "и каждая запись приближает этот момент. Оставьте её сейчас: когда появится кто-то подходящий, бот сообщит вам. " .
-            "Соединит он вас только с согласия обоих.\n\n" .
-            "Записи «Мне нужно» и «У меня есть» публикуются в группе с вашим именем и @username (скрыть можно кнопкой «Только при совпадении»). " .
-            "«Хочу сделать» и «Интерес» видны в сети без имени.\n\n" .
-            "Что мы храним: ваш Telegram ID, имя и @username, ваши записи и дату согласия с правилами. " .
-            "Разговоры людей друг с другом хаб не видит и не хранит. Любую запись можно снять в «Мои записи».\n\n" .
-            'Первая запись одной фразой: нажмите «Мне нужно» или «У меня есть» внизу.', self::keyboard());
+        $this->send($chat,'Познакомимся. Ответы сохраняются в профиле Ядра. Имя и город видны вошедшим на портал. Возраст — только вам, навыки — по настройкам профиля. Пропустить вопрос — «—», закончить — /skip.',['reply_markup'=>['remove_keyboard'=>true]]);
+        $this->hubIntroNext($chat,0,0);
+    }
+
+    private function hubIntroNext(string $user,int $index,int $messageId): void
+    {
+        $known=PortalProfile::known($this->config,$user);
+        $fields=array_keys(AdmissionProfile::QUESTIONS);
+        while(isset($fields[$index])&&array_key_exists($fields[$index],$known))$index++;
+        if(!isset($fields[$index])){
+            $this->clearDialog($user);
+            $this->send($user,'Спасибо.',self::keyboard());
+            return;
+        }
+        $this->setDialog($user,'intro:hub:'.$index.':'.$messageId);
+        $this->send($user,AdmissionProfile::QUESTIONS[$fields[$index]]);
+    }
+
+    public function resumeHubIntro(string $user): bool
+    {
+        $state=$this->query('SELECT state FROM trh_dialogs WHERE hub_id=? AND telegram_user_id=?',[$this->hub(),$user])->fetchColumn();
+        if(!is_string($state)||!preg_match('/^intro:hub:([0-3]):(\d+)$/D',$state,$m)||!$this->canUse($user))return false;
+        $this->hubIntroNext($user,(int)$m[1],(int)$m[2]);
+        return true;
+    }
+
+    private function hubIntroAnswer(string $user,string $text,int $messageId): string
+    {
+        $lock='trh:admission:'.substr(hash('sha256',$this->hub().':'.$user),0,40);
+        if((int)$this->query('SELECT GET_LOCK(?,5)',[$lock])->fetchColumn()!==1)return 'hub_intro_busy';
+        try{
+            $state=$this->query('SELECT state FROM trh_dialogs WHERE hub_id=? AND telegram_user_id=?',[$this->hub(),$user])->fetchColumn();
+            if(!is_string($state)||!preg_match('/^intro:hub:([0-3]):(\d+)$/D',$state,$m))return 'hub_intro_stale';
+            if($messageId<=(int)$m[2])return 'hub_intro_duplicate';
+            $index=(int)$m[1];$field=array_keys(AdmissionProfile::QUESTIONS)[$index];
+            try{$value=AdmissionProfile::answer($field,$text);}
+            catch(\InvalidArgumentException $e){$this->send($user,$e->getMessage().' Или «—».');return 'hub_intro_invalid';}
+            try{if($value!==null)PortalProfile::answer($this->config,$user,$field,$value,false);}
+            catch(\Throwable $e){
+                error_log('Hub profile answer failed: '.get_class($e));
+                $this->send($user,'Не удалось сохранить ответ. Повторите позже или /skip.');
+                return 'hub_intro_save_failed';
+            }
+            $this->hubIntroNext($user,$index+1,$messageId);
+            return 'hub_intro_answer';
+        }finally{$this->query('SELECT RELEASE_LOCK(?)',[$lock]);}
     }
 
     /** A press on the persistent keyboard (or /find, /who, /me, /menu). Null when the text is not a menu item. */
@@ -700,10 +743,7 @@ final class Network
                 return 'net_joined';
             }
             $answer('Добро пожаловать');
-            $this->menu($user);
-            // First value within seconds: one question, saved as an interest, answered with similar people.
-            $this->setDialog($user, 'entry:interest');
-            $this->send($user, 'Что вас сейчас занимает? Напишите одной фразой — сохраню как ваш интерес и сразу покажу, кто думает о похожем. Не хотите — нажмите любую кнопку внизу.');
+            $this->greeting($user);
             return 'net_joined';
         }
         if(in_array($data,['trh:n:dao:later','trh:n:dao:decline','trh:n:later'],true)){
@@ -820,6 +860,9 @@ final class Network
         $text = is_string($m['text'] ?? null) ? trim($m['text']) : null;
         if ((!str_starts_with($d['state'],'intro:')&&(int)$d['updated_at'] + self::DIALOG_TTL < $this->now()) || !$this->canUse($user)) { $this->clearDialog($user); return null; }
         if ($text === '/skip') {
+            if(str_starts_with($d['state'],'intro:hub:')){
+                $this->clearDialog($user);$this->send($user,'Хорошо.',self::keyboard());return 'dialog_skipped';
+            }
             if(str_starts_with($d['state'],'intro:')){
                 $this->query("DELETE FROM trh_admission_profiles WHERE hub_id=? AND telegram_user_id=? AND state='pending'",[$this->hub(),$user]);
                 $this->portalState($user,'declined');
@@ -829,6 +872,7 @@ final class Network
         if ($text !== null && str_starts_with($text, '/')) { $this->clearDialog($user); return null; }
         $state = (string)$d['state'];
         if ($text === null || $text === '') { $this->send($user, 'Пожалуйста, напишите текстом.'); return 'text_required'; }
+        if (str_starts_with($state,'intro:hub:'))return $this->hubIntroAnswer($user,$text,(int)$m['message_id']);
         if (str_starts_with($state,'intro:')) {
             if (mb_strlen($text) > self::STORY_MAX) { $this->send($user, 'Длиннее ' . self::STORY_MAX . ' символов — сократите и пришлите ещё раз.'); return 'too_long'; }
             if (($result=$this->daoAdmissionGate($user))!==null) {

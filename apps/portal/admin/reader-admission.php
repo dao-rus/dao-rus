@@ -31,13 +31,13 @@ function reader_bot_admission_state(PDO $db,string $id,string $state): void {
     $q=$db->prepare("UPDATE portal_readers SET dao_application_state=? WHERE telegram_user_id=? AND bot_contact_at IS NOT NULL AND (dao_application_state<>'submitted' OR ?='questionnaire')");
     $q->execute([$state,$id,$state]);
 }
-function reader_bot_answer(PDO $db,string $id,string $field,mixed $value): void {
-    if(!in_array($field,['residence_name','age','occupation','bio'],true))throw new InvalidArgumentException('Invalid field');
+function reader_bot_answer(PDO $db,string $id,string $field,mixed $value,bool $application=true): void {
+    if(!in_array($field,['display_name','residence_name','age','occupation','bio'],true))throw new InvalidArgumentException('Invalid field');
     $db->beginTransaction();
     try{
         $q=$db->prepare('SELECT telegram_user_id FROM portal_readers WHERE telegram_user_id=? AND bot_contact_at IS NOT NULL FOR UPDATE');$q->execute([$id]);
         if(!$q->fetchColumn())throw new RuntimeException('Unknown bot contact');
-        reader_bot_admission_state($db,$id,'questionnaire');
+        if($application)reader_bot_admission_state($db,$id,'questionnaire');
         $current=rp_load($db,$id);
         if((string)($current[$field]??'')!==(string)$value){
             $current[$field]=$value;$post=[];

@@ -124,7 +124,7 @@ final class Hub
             &&is_int($private['date']??null)&&$private['date']>0&&$private['date']<=$this->now()+60){
             try{
                 if(PortalProfile::activate($this->config,$private['from'])){
-                    $this->bot->call('sendMessage',['chat_id'=>(string)$private['from']['id'],'text'=>'При обращении в Приёмную создан ваш профиль Ядра на основе имени и ника Telegram. Вход: https://daorus.org/auth/profile.php. Это не членство в ДАО и не согласие на оповещения. Профиль появится в каталоге после первого входа на сайт или после того, как вы укажете город.']);
+                    $this->bot->call('sendMessage',['chat_id'=>(string)$private['from']['id'],'text'=>'Создан профиль Ядра: https://daorus.org/auth/profile.php. В каталоге он появится после входа или указания города. Это не членство и не согласие на оповещения.']);
                 }
             }catch(\Throwable $e){error_log('Portal contact registration failed: '.get_class($e));}
         }
@@ -185,6 +185,7 @@ final class Hub
                 $chat = (string)$m['chat']['id'];
                 // A dedicated admission link must not fall through to the hub or Exchange menu.
                 if ($m['text'] === '/start dao') return $this->network->startDao($chat);
+                if($m['text']==='/start'&&$this->network->resumeHubIntro($chat))return 'start';
                 $this->network->clearDialog((string)$m['from']['id']);
                 // «Рейтинг хаба» under a summary in the group opens the bot with /start top.
                 if ($m['text'] === '/start top') {
@@ -531,8 +532,7 @@ final class Hub
     private function contactPrompt(array $r,string $target,bool $reminder=false): array
     {
         $text=($reminder?"Напоминание: Кодекс уже принят. Ваша заявка ожидает завершения.":"Правила приняты.").
-            "\n\nЧтобы получать сообщения от Приёмной после вступления, активируйте личную связь с ботом. Если Telegram предложит — нажмите Start (Запустить).".
-            "\n\nЕсли не хотите подключать связь, выберите «Вступить без активации». Пока вы не выберете один из вариантов, заявка останется в ожидании.";
+            "\nАктивируйте связь с ботом (при необходимости нажмите Start) или выберите «Вступить без активации».";
         return $this->bot->call('sendMessage',['chat_id'=>$target,
             'text'=>$this->community->addressedTo($r['telegram_user_id'],$text),
             'reply_markup'=>['inline_keyboard'=>[[Broadcast::contactButton()],[['text'=>'Вступить без активации','callback_data'=>'trh:skipcontact:'.$r['id']]]]]]);
@@ -589,7 +589,7 @@ final class Hub
             $r=$this->row($id);
             if (!$r || $r['status']!=='approval_pending' || $r['outcome']!=='contact_wait'
                 || ($messageDate!==null && $messageDate<(int)$r['accepted_at'])) return null;
-            $this->query("UPDATE trh_requests SET outcome='contact_ready',retry_at=0,offer_state='none',error_code=NULL WHERE id=?",[$id]);
+            $this->query("UPDATE trh_requests SET outcome=?,retry_at=0,offer_state='none',error_code=NULL WHERE id=?",[$expected===null?'contact_ready':'contact_skipped_ready',$id]);
             return $id;
         });
         if ($id===null) return false;

@@ -115,7 +115,7 @@ final class Broadcast
             $q=$db->prepare('SELECT opted_in FROM trh_broadcast_subscriptions WHERE telegram_user_id=?');
             $q->execute([$id]);$permission=$q->fetchColumn();
             if((int)$permission===1){
-                $bot->call('sendMessage',['chat_id'=>$id,'text'=>'Личная связь с Приёмной активирована. Служебные оповещения разрешены. Чтобы связаться с организаторами, напишите сюда.']);
+                $bot->call('sendMessage',['chat_id'=>$id,'text'=>'Связь активирована. Оповещения разрешены; отключить — /unsubscribe.']);
                 return 'broadcast_contact_active';
             }
             // Opening a conversation does not grant or restore consent. The normal confirmation below does.

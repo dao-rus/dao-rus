@@ -23,8 +23,22 @@ final class PortalProfile
     {
         $db=self::db($config);if($db)\reader_bot_admission_state($db,$id,$state);
     }
-    public static function answer(array $config,string $id,string $field,mixed $value): void
+    /** Only answers explicitly provided in the profile, not the Telegram nickname. */
+    public static function known(array $config,string $id): array
     {
-        $db=self::db($config);if($db)\reader_bot_answer($db,$id,$field,$value);
+        $db=self::db($config);if(!$db)return [];
+        $profile=\rp_load($db,$id);$known=[];
+        foreach(array_keys(AdmissionProfile::QUESTIONS) as $field){
+            $value=$profile[$field]??null;
+            if($value!==null&&$value!=='')$known[$field]=$field==='age'?(int)$value:$value;
+        }
+        if(!isset($known['age'])&&!empty($profile['birth_date'])){
+            $known['age']=(new \DateTimeImmutable($profile['birth_date']))->diff(new \DateTimeImmutable('today'))->y;
+        }
+        return $known;
+    }
+    public static function answer(array $config,string $id,string $field,mixed $value,bool $application=true): void
+    {
+        $db=self::db($config);if($db)\reader_bot_answer($db,$id,$field,$value,$application);
     }
 }
