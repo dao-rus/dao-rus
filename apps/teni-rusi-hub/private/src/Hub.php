@@ -111,6 +111,23 @@ final class Hub
     public function receive(array $update): string
     {
         $this->community->remember($update);
+        require_once __DIR__.'/PortalProfile.php';
+        $private=$update['message']??null;
+        $privateCallback=$update['callback_query']??null;
+        if($private===null&&is_array($privateCallback)&&is_array($privateCallback['message']??null)&&is_string($privateCallback['from']['first_name']??null)){
+            $private=['chat'=>$privateCallback['message']['chat']??null,'from'=>$privateCallback['from']??null,'date'=>$this->now()];
+        }
+        // Only a verified, direct private message can register a contact; never roster imports or group messages.
+        if(is_array($private)&&($private['chat']['type']??null)==='private'
+            &&self::userId($private['from']['id']??null)&&($private['from']['is_bot']??false)!==true
+            &&($private['chat']['id']??null)===$private['from']['id']
+            &&is_int($private['date']??null)&&$private['date']>0&&$private['date']<=$this->now()+60){
+            try{
+                if(PortalProfile::activate($this->config,$private['from'])){
+                    $this->bot->call('sendMessage',['chat_id'=>(string)$private['from']['id'],'text'=>'При обращении в Приёмную создан ваш профиль Ядра на основе имени и ника Telegram. Вход: https://daorus.org/auth/profile.php. Это не членство в ДАО и не согласие на оповещения. До первого входа профиль не отображается в каталоге.']);
+                }
+            }catch(\Throwable $e){error_log('Portal contact registration failed: '.get_class($e));}
+        }
         // Membership tracking is independent of admission and must not interrupt the update queue.
         try {
             require_once __DIR__.'/Roster.php';

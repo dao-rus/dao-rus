@@ -53,10 +53,11 @@ function roster_admin(): void
             if(isset($people[$id]))continue;
             $people[$id]=['username'=>is_string($r['username'])&&preg_match('/^[A-Za-z0-9_]{1,64}$/D',$r['username'])?$r['username']:null,'hub'=>false,'dao'=>false,'at'=>(int)$r['updated_at'],'verification'=>rt_status($graph,(string)$id),'hub_join'=>null,'dao_join'=>null,'portal'=>false,'zero'=>(int)$r['opted_in']===1,'contact_only'=>(int)$r['opted_in']!==1];
         }
-        foreach($portal->query('SELECT telegram_user_id,username,UNIX_TIMESTAMP(last_login_at) AS at FROM portal_readers') as $r){
+        foreach($portal->query('SELECT telegram_user_id,username,UNIX_TIMESTAMP(COALESCE(last_login_at,bot_contact_at,created_at)) AS at,last_login_at,dao_application_state FROM portal_readers') as $r){
             $id=$r['telegram_user_id'];$username=is_string($r['username'])&&preg_match('/^[A-Za-z0-9_]{1,64}$/D',$r['username'])?$r['username']:null;
-            if(!isset($people[$id]))$people[$id]=['username'=>$username,'hub'=>false,'dao'=>false,'at'=>(int)$r['at'],'verification'=>rt_status($graph,(string)$id),'hub_join'=>null,'dao_join'=>null,'portal'=>true,'zero'=>false];
-            else{$people[$id]['portal']=true;$people[$id]['at']=max($people[$id]['at'],(int)$r['at']);if($username!==null)$people[$id]['username']=$username;}
+            if(!isset($people[$id]))$people[$id]=['username'=>$username,'hub'=>false,'dao'=>false,'at'=>(int)$r['at'],'verification'=>rt_status($graph,(string)$id),'hub_join'=>null,'dao_join'=>null,'portal'=>$r['last_login_at']!==null,'zero'=>false];
+            else{$people[$id]['portal']=$r['last_login_at']!==null;$people[$id]['at']=max($people[$id]['at'],(int)$r['at']);if($username!==null)$people[$id]['username']=$username;}
+            $people[$id]['application']=$r['dao_application_state'];
         }
         // A confirmed person who subsequently leaves both groups remains in the single registry.
         $q=$db->prepare('SELECT p.username,r.observed_at FROM trh_roster_membership r LEFT JOIN trh_people p ON p.hub_id=r.hub_id AND p.telegram_user_id=r.telegram_user_id WHERE r.telegram_user_id=? AND r.hub_id IN (?,?) ORDER BY r.observed_at DESC LIMIT 1');
@@ -84,14 +85,14 @@ function roster_admin(): void
             return $cmp!==0?($dir==='desc'?-$cmp:$cmp):strcmp((string)$a,(string)$b);
         });
         echo '<p>Нажмите заголовок столбца для сортировки. Неизвестные даты и статусы верификации всегда в конце списка.</p>';
-        echo '<div class="panel"><table><thead><tr><th>'.$sortLink('name','Профиль Telegram').'</th><th>ДАО</th><th>Хаб</th><th>'.$sortLink('verification','Верификация').'</th>';
+        echo '<div class="panel"><table><thead><tr><th>'.$sortLink('name','Профиль Telegram').'</th><th>ДАО</th><th>Хаб</th><th>Заявка в ДАО</th><th>'.$sortLink('verification','Верификация').'</th>';
         foreach($dateCols as $col) echo '<th>'.$sortLink($col,$col==='dao'?'Вступление в ДАО':'Вступление в хаб').'</th>';
         echo '<th>Последние сведения (UTC)</th></tr></thead><tbody>';
         foreach ($people as $id=>$p) {
             if (($filter==='dao'&&!$p['dao'])||($filter==='hub'&&!$p['hub'])||($filter==='both'&&!($p['hub']&&$p['dao']))||($filter==='dao-only'&&(!$p['dao']||$p['hub']))||($filter==='hub-only'&&(!$p['hub']||$p['dao']))||($filter==='zero'&&!$p['zero'])||($filter==='contact-only'&&!($p['contact_only']??false))||($filter==='portal-only'&&(!$p['portal']||$p['zero']||($p['contact_only']??false)||$p['hub']||$p['dao']))) continue;
             $url=$back.'&profile='.$id;
             $label=$p['username']?'@'.$p['username']:'ID '.$id.' (без @username)';
-            echo '<tr><td><a href="'.h($url).'">'.h($label).'</a></td><td>'.($p['dao']?'Да':'—').'</td><td>'.($p['hub']?'Да':'—').'</td><td>'.h(roster_verification_labels()[$p['verification']]).'</td>';
+            echo '<tr><td><a href="'.h($url).'">'.h($label).'</a></td><td>'.($p['dao']?'Да':'—').'</td><td>'.($p['hub']?'Да':'—').'</td><td>'.h(['contact'=>'Контакт','questionnaire'=>'Анкета','submitted'=>'Подана','declined'=>'Отказ','deferred'=>'Отложена'][$p['application']??'']??'—').'</td><td>'.h(roster_verification_labels()[$p['verification']]).'</td>';
             foreach($dateCols as $col) echo '<td>'.($p[$col.'_join']!==null?h(gmdate('d.m.Y',$p[$col.'_join'])):($p[$col]?'Неизвестно':'—')).'</td>';
             echo '<td>'.h(gmdate('Y-m-d H:i',$p['at'])).'</td></tr>';
         }

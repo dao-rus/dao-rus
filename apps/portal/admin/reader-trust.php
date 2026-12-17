@@ -115,7 +115,7 @@ function rt_other_ui(PDO $db,string $viewer,string $public,string $csrf): string
 function rt_self_ui(PDO $db,string $owner,string $csrf): string {
     $g=rt_graph($db);
     $out='<section class="rp-section"><h2>Верификация</h2>'.rt_summary($g,$owner);
-    $q=$db->prepare("SELECT e.id,e.created_at,n.public_id,r.telegram_user_id IS NOT NULL AS registered,COALESCE(p.display_name,r.display_name) AS name FROM portal_trust_edges e LEFT JOIN portal_readers r ON r.telegram_user_id=e.subject_id LEFT JOIN portal_reader_profiles p ON p.telegram_user_id=e.subject_id LEFT JOIN portal_reader_network n ON n.telegram_user_id=e.subject_id WHERE e.verifier_id=? AND e.revoked_at IS NULL ORDER BY e.created_at DESC");
+    $q=$db->prepare("SELECT e.id,e.created_at,n.public_id,n.public_id IS NOT NULL AS registered,COALESCE(p.display_name,r.display_name) AS name FROM portal_trust_edges e LEFT JOIN portal_readers r ON r.telegram_user_id=e.subject_id LEFT JOIN portal_reader_profiles p ON p.telegram_user_id=e.subject_id LEFT JOIN portal_reader_network n ON n.telegram_user_id=e.subject_id WHERE e.verifier_id=? AND e.revoked_at IS NULL ORDER BY e.created_at DESC");
     $q->execute([$owner]);$rows=$q->fetchAll();
     if($rows){
         $out.='<h3>Мои подтверждения</h3>';

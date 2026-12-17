@@ -4,40 +4,43 @@ namespace TeniRusi;
 
 final class AdmissionProfile
 {
-    public const LABELS=['Имя'=>'display_name','Возраст'=>'age','Город'=>'residence_name','Занятие'=>'occupation','О себе'=>'bio'];
-    public static function parse(string $story): array
+    public const LABELS=['Город'=>'residence_name','Возраст'=>'age','Занятие'=>'occupation','О себе'=>'bio'];
+    public const QUESTIONS=[
+        'residence_name'=>'1/4. В каком городе или населённом пункте вы живёте?',
+        'age'=>'2/4. Сколько вам полных лет? Напишите число.',
+        'occupation'=>'3/4. Чем вы занимаетесь? Например, профессия, учёба, работа или другое занятие.',
+        'bio'=>'4/4. Расскажите немного о себе в свободной форме. Если добавить нечего, напишите «—».',
+    ];
+    public static function next(array $data): ?string
     {
-        $story=trim($story);
-        if($story===''||!mb_check_encoding($story,'UTF-8')||mb_strlen($story)>1500
-            ||preg_match('/[\p{Cc}]/u',str_replace(["\r","\n","\t"],'',$story)))
-            throw new \InvalidArgumentException('Напишите рассказ текстом, до 1500 знаков.');
-        $fields=[];$bio=[];$structured=false;$inBio=false;
-        foreach(preg_split('/\R/u',$story) as $line){
-            if(preg_match('/^\s*(Имя|Возраст|Город|Занятие|О себе)\s*:\s*(.*)$/ui',$line,$m)){
-                $label=mb_strtolower($m[1]);$key=null;
-                foreach(self::LABELS as $name=>$field)if(mb_strtolower($name)===$label)$key=$field;
-                $structured=true;$value=trim($m[2]);$inBio=$key==='bio';
-                if($inBio){$bio[]=$value;continue;}
-                if(array_key_exists($key,$fields))throw new \InvalidArgumentException('Каждое поле анкеты укажите один раз.');
-                if($value===''||$value==='—'||$value==='-'){$fields[$key]=null;continue;}
-                if($key==='age'){
-                    if(!preg_match('/^[0-9]{1,3}$/D',$value)||(int)$value<1||(int)$value>120)
-                        throw new \InvalidArgumentException('Возраст укажите числом от 1 до 120 или пропустите поле.');
-                    $fields[$key]=(int)$value;
-                }else{
-                    $value=preg_replace('/\s+/u',' ',$value)??'';
-                    if(mb_strlen($value)>($key==='residence_name'?200:255))throw new \InvalidArgumentException('Сократите длинное поле анкеты.');
-                    $fields[$key]=$value;
-                }
-            }else{$bio[]=$line;}
+        foreach(self::QUESTIONS as $key=>$prompt)if(!array_key_exists($key,$data)||($key!=='bio'&&($data[$key]===null||$data[$key]==='')))return $key;
+        return null;
+    }
+    public static function answer(string $field,string $value): mixed
+    {
+        $value=trim($value);
+        if(!isset(self::QUESTIONS[$field])||!mb_check_encoding($value,'UTF-8')
+            ||preg_match('/[\p{Cc}]/u',str_replace(["\r","\n","\t"],'',$value)))
+            throw new \InvalidArgumentException('Введите ответ текстом.');
+        if($field==='age'){
+            if(!preg_match('/^[0-9]{1,3}$/D',$value)||(int)$value<1||(int)$value>120)
+                throw new \InvalidArgumentException('Укажите возраст числом от 1 до 120.');
+            return (int)$value;
         }
-        $fields['bio']=$structured?trim(implode("\n",$bio)):$story;
-        return array_filter($fields,static fn($v)=>$v!==null&&$v!=='');
+        if($field==='bio'){
+            if($value==='—'||$value==='-')return '';
+            if($value===''||mb_strlen($value)>1500)throw new \InvalidArgumentException('Напишите рассказ до 1500 знаков или «—».');
+            return $value;
+        }
+        $value=preg_replace('/\s+/u',' ',$value)??'';
+        if($value===''||$value==='—'||$value==='-'||mb_strlen($value)>($field==='residence_name'?200:255))
+            throw new \InvalidArgumentException('Заполните поле коротким текстом.');
+        return $value;
     }
     public static function preview(array $data): string
     {
         $lines=[];
-        foreach(self::LABELS as $label=>$key)if(isset($data[$key]))$lines[]=$label.': '.$data[$key];
-        return $lines?implode("\n",$lines):'Поля не заполнены.';
+        foreach(self::LABELS as $label=>$key)if(isset($data[$key])&&$data[$key]!=='')$lines[]=$label.': '.$data[$key];
+        return implode("\n",$lines);
     }
 }

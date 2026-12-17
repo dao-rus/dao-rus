@@ -125,9 +125,9 @@ function reader_register(PDO $db,array $p): void {
         $q->execute([$p['id'],$p['subject'],$p['name'],$p['username']]);
         $q=$db->prepare('SELECT oidc_subject FROM portal_readers WHERE telegram_user_id=? FOR UPDATE');
         $q->execute([$p['id']]);$sub=$q->fetchColumn();
-        if(!is_string($sub)||!hash_equals($sub,$p['subject']))throw new RuntimeException('Reader identity conflict');
-        $q=$db->prepare('UPDATE portal_readers SET display_name=?,username=?,last_login_at=UTC_TIMESTAMP() WHERE telegram_user_id=?');
-        $q->execute([$p['name'],$p['username'],$p['id']]);
+        if($sub===false||($sub!==null&&(!is_string($sub)||!hash_equals($sub,$p['subject']))))throw new RuntimeException('Reader identity conflict');
+        $q=$db->prepare('UPDATE portal_readers SET oidc_subject=?,display_name=?,username=?,last_login_at=UTC_TIMESTAMP() WHERE telegram_user_id=?');
+        $q->execute([$p['subject'],$p['name'],$p['username'],$p['id']]);
         $q=$db->prepare('SELECT public_id FROM portal_reader_network WHERE telegram_user_id=?');
         $q->execute([$p['id']]);
         if(!$q->fetchColumn()){

@@ -2,6 +2,52 @@
 declare(strict_types=1);
 require_once __DIR__.'/reader-profile.php';
 
+// Server-side only. The caller must have authenticated a private Telegram update.
+function reader_bot_register(PDO $db,string $id,string $name,?string $username): bool {
+    if(!preg_match('/^[1-9][0-9]{0,15}$/D',$id)||(int)$id>4503599627370495)throw new InvalidArgumentException('Invalid Telegram ID');
+    $name=mb_substr(trim(preg_replace('/[\p{Cc}\p{Cf}]/u','',$name)??''),0,255);
+    if($username!==null&&!preg_match('/^[A-Za-z0-9_]{1,64}$/D',$username))$username=null;
+    if($name==='')$name=$username?'@'.$username:'Telegram';
+    $db->beginTransaction();
+    try{
+        $q=$db->prepare("INSERT INTO portal_readers(telegram_user_id,oidc_subject,display_name,username,created_at,last_login_at) VALUES (?,NULL,?,?,UTC_TIMESTAMP(),NULL) ON DUPLICATE KEY UPDATE telegram_user_id=telegram_user_id");
+        $q->execute([$id,$name,$username]);
+        $q=$db->prepare('SELECT bot_contact_at FROM portal_readers WHERE telegram_user_id=? FOR UPDATE');$q->execute([$id]);$old=$q->fetch();
+        if(!$old)throw new RuntimeException('Account not found');
+        $first=$old['bot_contact_at']===null;
+        $q=$db->prepare("UPDATE portal_readers SET bot_contact_at=COALESCE(bot_contact_at,UTC_TIMESTAMP()),dao_application_state=COALESCE(dao_application_state,'contact'),display_name=?,username=? WHERE telegram_user_id=?");
+        $q->execute([$name,$username,$id]);
+        if($first){
+            $q=$db->prepare("INSERT INTO portal_reader_profiles(telegram_user_id,bio,updated_at) VALUES (?,'',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE telegram_user_id=telegram_user_id");
+            $q->execute([$id]);
+        }
+        $db->commit();return $first;
+    }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+function reader_bot_admission_state(PDO $db,string $id,string $state): void {
+    if(!in_array($state,['questionnaire','submitted','declined','deferred'],true))throw new InvalidArgumentException('Invalid application state');
+    // An already submitted application is not cancelled by a stale welcome button.
+    $q=$db->prepare("UPDATE portal_readers SET dao_application_state=? WHERE telegram_user_id=? AND bot_contact_at IS NOT NULL AND (dao_application_state<>'submitted' OR ?='questionnaire')");
+    $q->execute([$state,$id,$state]);
+}
+function reader_bot_answer(PDO $db,string $id,string $field,mixed $value): void {
+    if(!in_array($field,['residence_name','age','occupation','bio'],true))throw new InvalidArgumentException('Invalid field');
+    $db->beginTransaction();
+    try{
+        $q=$db->prepare('SELECT telegram_user_id FROM portal_readers WHERE telegram_user_id=? AND bot_contact_at IS NOT NULL FOR UPDATE');$q->execute([$id]);
+        if(!$q->fetchColumn())throw new RuntimeException('Unknown bot contact');
+        reader_bot_admission_state($db,$id,'questionnaire');
+        $current=rp_load($db,$id);
+        if((string)($current[$field]??'')!==(string)$value){
+            $current[$field]=$value;$post=[];
+            foreach(array_keys(rp_defaults()) as $k)$post[$k]=(string)($current[$k]??'');
+            rp_apply($db,$id,'save_profile',$post);
+            ra_event($db,$id,'save_profile');
+        }
+        $db->commit();
+    }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+
 function reader_admission_import(PDO $db,string $owner,array $draft): bool {
     $id=$draft['id']??null;
     if(!is_string($id)||!preg_match('/^[a-f0-9]{32}$/D',$id)||($draft['telegram_user_id']??null)!==$owner||($draft['state']??null)!=='confirmed')return false;

@@ -27,6 +27,22 @@ final class DaoFakeBot implements Bot{
 }
 function eq($a,$b):void{if($a!==$b)throw new RuntimeException('Assertion failed: '.json_encode([$a,$b],JSON_UNESCAPED_UNICODE));}
 $c=['hub_id'=>'test-hub','title'=>'Test hub','response_seconds'=>0,'chat_id'=>'-1001234567890','operator_chat_id'=>999,'extra_groups'=>[['key'=>'dao','hub_id'=>'test-dao','chat_id'=>'-1001234567891','entrance_thread_id'=>42]]];
+$portal=null;
+if(in_array('--portal-temp',$argv??[],true)){
+    $root=dirname(__DIR__,2).'/portal';
+    require $root.'/admin/lib.php';require_once $root.'/admin/reader-admission.php';require_once $root.'/admin/reader-auth.php';
+    $portal=db();
+    require $root.'/tests/reader-economy-fixture.php';economy_temp_fixture($portal);
+    foreach(['reader-schema.sql','reader-profile-schema.sql','reader-network-schema.sql'] as $file){
+        foreach(explode(';',file_get_contents($root.'/'.$file)) as $sql){
+            $sql=trim($sql);if($sql==='')continue;
+            $sql=str_replace('CREATE TABLE IF NOT EXISTS','CREATE TEMPORARY TABLE',$sql);
+            $sql=preg_replace('/,\s*FOREIGN KEY \([^)]+\) REFERENCES [a-z_]+\([^)]+\) ON DELETE (?:CASCADE|RESTRICT)/i','',$sql);
+            $portal->exec($sql);
+        }
+    }
+    $c['portal_profile_db']=static fn()=>$portal;
+}
 $bot=new DaoFakeBot();$now=time();$hub=new Hub($db,$bot,$c,static function()use(&$now){return $now;});
 $event=0;
 $msg=static function(int $id,string $text)use($hub,&$now,&$event):string{
@@ -48,15 +64,29 @@ eq($number('SELECT COUNT(*) FROM trh_broadcast_subscriptions'),0);
 eq($accept(103,'group'),'net_denied');eq($number('SELECT COUNT(*) FROM trh_net'),0);
 eq($accept(103),'net_joined');
 eq($number("SELECT COUNT(*) FROM trh_broadcast_subscriptions WHERE telegram_user_id='103' AND opted_in=1"),1);
-eq($db->query("SELECT state FROM trh_dialogs WHERE telegram_user_id='103'")->fetchColumn(),'intro:dao');
-eq($msg(103,'/start dao'),'start_dao_story');
+eq($db->query("SELECT state FROM trh_dialogs WHERE telegram_user_id='103'")->fetchColumn(),'intro:field:residence_name');
+if($portal){
+    $row=$portal->query("SELECT * FROM portal_readers WHERE telegram_user_id='103'")->fetch();
+    eq($row['username'],'test_user');eq($row['oidc_subject'],null);eq($row['last_login_at'],null);eq($row['dao_application_state'],'questionnaire');
+    eq((int)$portal->query("SELECT COUNT(*) FROM portal_reader_network WHERE telegram_user_id='103'")->fetchColumn(),0);
+}
+eq($msg(103,'/start dao'),'start_dao_review');
 $bot->calls=[];
-eq($msg(103,"Имя: Иван\nВозраст: 34\nГород: Тула\nЗанятие: Инженер\nО себе: Люблю историю"),'intro_profile_review');
+eq($msg(103,'Тула'),'intro_profile_question');
+if($portal){eq(rp_load($portal,'103')['residence_name'],'Тула');eq(rp_load($portal,'103')['age'],null);}
+eq($msg(103,'300'),'intro_profile_invalid');
+eq($msg(103,'34'),'intro_profile_question');
+if($portal)eq((int)rp_load($portal,'103')['age'],34);
+eq($msg(103,'Инженер'),'intro_profile_question');
+if($portal)eq(rp_load($portal,'103')['occupation'],'Инженер');
+eq($msg(103,'Люблю историю'),'intro_profile_review');
+if($portal)eq(rp_load($portal,'103')['bio'],'Люблю историю');
 eq($number("SELECT COUNT(*) FROM trh_admission_profiles WHERE state='pending'"),1);
 eq($number("SELECT COUNT(*) FROM trh_admission_profiles WHERE state='confirmed'"),0);
 eq(count(array_filter($bot->calls,static fn($r)=>$r[0]==='sendMessage'&&$r[1]['chat_id']==='-1001234567891')),0);
 $draft=$db->query("SELECT * FROM trh_admission_profiles WHERE telegram_user_id='103'")->fetch();
-eq(json_decode($draft['data_json'],true),['display_name'=>'Иван','age'=>34,'residence_name'=>'Тула','occupation'=>'Инженер','bio'=>'Люблю историю']);
+$fields=json_decode($draft['data_json'],true);unset($fields['_v'],$fields['_message_id']);
+eq($fields,['residence_name'=>'Тула','age'=>34,'occupation'=>'Инженер','bio'=>'Люблю историю']);
 $profileClick=static function(int $user,string $data,string $type='private')use($hub,&$event):string{
     return $hub->receive(['update_id'=>++$event,'callback_query'=>['id'=>'callback','from'=>['id'=>$user,'is_bot'=>false],'message'=>['chat'=>['type'=>$type,'id'=>$user]],'data'=>$data]]);
 };
@@ -64,7 +94,15 @@ eq($profileClick(102,'trh:n:ap:s:'.$draft['id']),'intro_profile_stale');
 eq($profileClick(103,'trh:n:ap:s:'.$draft['id'],'group'),'net_denied');
 eq($msg(103,'/start dao'),'start_dao_review');
 eq($profileClick(103,'trh:n:ap:s:'.$draft['id']),'intro_posted');
-eq($number("SELECT COUNT(*) FROM trh_admission_profiles WHERE state='confirmed' AND story IS NULL"),1);
+eq($number("SELECT COUNT(*) FROM trh_admission_profiles WHERE telegram_user_id='103'"),0);
+if($portal){
+    eq($portal->query("SELECT dao_application_state FROM portal_readers WHERE telegram_user_id='103'")->fetchColumn(),'submitted');
+    reader_register($portal,['id'=>'103','subject'=>'verified-subject-103','name'=>'Test','username'=>'test_user']);
+    eq($portal->query("SELECT oidc_subject FROM portal_readers WHERE telegram_user_id='103'")->fetchColumn(),'verified-subject-103');
+    eq(rp_load($portal,'103')['residence_name'],'Тула');
+    eq(rd_balance($portal,'103'),'0.100000');
+    try{reader_register($portal,['id'=>'103','subject'=>'different','name'=>'Test','username'=>'test_user']);throw new LogicException('Unexpected overwrite');}catch(RuntimeException $e){eq($e->getMessage(),'Reader identity conflict');}
+}
 eq($profileClick(103,'trh:n:ap:s:'.$draft['id']),'intro_profile_stale');
 $forum=array_values(array_filter($bot->calls,static fn($r)=>$r[0]==='sendMessage'&&$r[1]['chat_id']==='-1001234567891'));
 eq(count($forum),1);eq($forum[0][1]['message_thread_id'],42);
@@ -83,22 +121,25 @@ eq($msg(104,'/start dao'),'start_dao');
 $db->exec("INSERT INTO trh_exclusions(hub_id,telegram_user_id,excluded_at) VALUES ('test-hub','105',1)");
 eq($msg(105,'/start dao'),'start_dao_denied');
 eq($msg(107,'/start dao'),'start_dao');eq($accept(107),'net_joined');
-eq($msg(107,'Возраст: 300'),'intro_profile_invalid');
-eq($msg(107,'Свободный рассказ'),'intro_profile_review');
+eq($msg(107,'Москва'),'intro_profile_question');
 $draft2=$db->query("SELECT * FROM trh_admission_profiles WHERE telegram_user_id='107'")->fetch();
-eq(json_decode($draft2['data_json'],true),['bio'=>'Свободный рассказ']);
+eq($profileClick(107,'trh:n:ap:p:'.$draft2['id']),'intro_profile_question'); // old button cannot bypass questions
+eq($msg(107,'45'),'intro_profile_question');eq($msg(107,'Учитель'),'intro_profile_question');eq($msg(107,'—'),'intro_profile_review');
 eq($profileClick(107,'trh:n:ap:e:'.$draft2['id']),'intro_profile_edit');
+eq($msg(107,'Казань'),'intro_profile_question');
+if($portal)eq(rp_load($portal,'107')['residence_name'],'Казань');
+eq($msg(107,'/skip'),'dialog_skipped');
+if($portal){eq($portal->query("SELECT dao_application_state FROM portal_readers WHERE telegram_user_id='107'")->fetchColumn(),'declined');eq(rp_load($portal,'107')['occupation'],'Учитель');}
 eq($number("SELECT COUNT(*) FROM trh_admission_profiles WHERE telegram_user_id='107'"),0);
-eq($msg(107,'Новый рассказ'),'intro_profile_review');
-$draft2=$db->query("SELECT * FROM trh_admission_profiles WHERE telegram_user_id='107'")->fetch();
-eq($profileClick(107,'trh:n:ap:p:'.$draft2['id']),'intro_posted');
-eq($number("SELECT COUNT(*) FROM trh_admission_profiles WHERE telegram_user_id='107'"),0);
-eq($msg(108,'/start dao'),'start_dao');eq($accept(108),'net_joined');
-eq($msg(108,'Мой рассказ'),'intro_profile_review');
+eq($msg(108,'/start dao'),'start_dao');
+eq($profileClick(108,'trh:n:dao:decline'),'net_later');
+if($portal){eq($portal->query("SELECT dao_application_state FROM portal_readers WHERE telegram_user_id='108'")->fetchColumn(),'declined');eq($portal->query("SELECT oidc_subject FROM portal_readers WHERE telegram_user_id='108'")->fetchColumn(),null);}
+eq($accept(108),'net_joined');eq($msg(108,'Псков'),'intro_profile_question');eq($msg(108,'30'),'intro_profile_question');eq($msg(108,'Врач'),'intro_profile_question');eq($msg(108,'Мой рассказ'),'intro_profile_review');
 $draft2=$db->query("SELECT * FROM trh_admission_profiles WHERE telegram_user_id='108'")->fetch();
 eq($profileClick(108,'trh:n:ap:x:'.$draft2['id']),'intro_profile_cancel');
 eq($number("SELECT COUNT(*) FROM trh_admission_profiles WHERE telegram_user_id='108'"),0);
 eq($number("SELECT COUNT(*) FROM trh_net WHERE telegram_user_id='108' AND dao_intro_posted_at IS NOT NULL"),0);
+if($portal){eq(rp_load($portal,'108')['residence_name'],'Псков');eq($portal->query("SELECT dao_application_state FROM portal_readers WHERE telegram_user_id='108'")->fetchColumn(),'declined');}
 // The activation link is visible before approval, even when Telegram later closes the temporary chat.
 $offer=(new ReflectionMethod($hub,'offerMessage'))->invoke($hub,['id'=>str_repeat('a',32),'telegram_user_id'=>'106','offer_target'=>'106']);
 eq(count($offer['reply_markup']['inline_keyboard']),1);

@@ -4,6 +4,7 @@ namespace TeniRusi;
 
 use PDO;
 require_once __DIR__.'/AdmissionProfile.php';
+require_once __DIR__.'/PortalProfile.php';
 
 /**
  * The switchboard (docs/architecture/switchboard-protocol-v0.md), step 1: the Telegram bot
@@ -187,12 +188,11 @@ final class Network
     {
         if (($result=$this->daoAdmissionGate($chat))!==null) return $result;
         if ($draft=$this->pendingAdmissionProfile($chat)) {
-            $this->setDialog($chat,'intro:review');
-            $this->showAdmissionProfile($chat,$draft);
+            $this->introPrompt($chat);
             return 'start_dao_review';
         }
         $dialog=$this->query('SELECT state,updated_at FROM trh_dialogs WHERE hub_id=? AND telegram_user_id=?',[$this->hub(),$chat])->fetch();
-        if ($dialog && in_array($dialog['state'],['intro:story','intro:dao'],true)
+        if ($dialog && str_starts_with($dialog['state'],'intro:')
             && (int)$dialog['updated_at']+self::DIALOG_TTL >= $this->now() && $this->canUse($chat)) {
             $this->setDialog($chat,'intro:dao');
             $this->introPrompt($chat);
@@ -200,7 +200,7 @@ final class Network
         }
         $this->clearDialog($chat);
         $this->send($chat,$this->community->addressedTo($chat,"Вы в Приёмной ДАО Русь. Чтобы подать заявку на вступление в закрытый чат-форум ДАО, ознакомьтесь с Кодексом:\n".Hub::CODE."\n\n".Broadcast::ADMISSION_NOTICE."\n\nПосле принятия правил мы попросим вас рассказать о себе участникам ДАО. Решение о вступлении принимают люди, а не бот."),
-            self::buttons([[self::b('Вступить в ДАО','trh:n:join:dao'),self::b('Не сейчас','trh:n:later')]]));
+            self::buttons([[self::b('Вступить в ДАО','trh:n:join:dao'),self::b('Не сейчас','trh:n:dao:later'),self::b('Не вступать','trh:n:dao:decline')]]));
         return 'start_dao';
     }
 
@@ -243,7 +243,29 @@ final class Network
 
     private function introPrompt(string $chat): void
     {
-        $this->send($chat,"Вы приняли правила. Чтобы вступить в ДАО, представьтесь участникам.\n\nРасскажите о себе одним сообщением (до 1500 знаков). Если хотите заполнить профиль Ядра, можно скопировать шаблон:\n\nИмя:\nВозраст:\nГород:\nЗанятие:\nО себе:\n\nЛюбое поле можно пропустить. Можно также написать свободный рассказ. Сначала бот сохранит черновик и покажет, какие сведения попадут в профиль. Затем вы решите: сохранить анкету и отправить рассказ в закрытую ветку «Приёмная» ДАО или только отправить рассказ. Отменить — /skip.");
+        $draft=$this->pendingAdmissionProfile($chat);
+        if(!$draft){
+            $id=bin2hex(random_bytes(16));
+            $this->query('INSERT INTO trh_admission_profiles(id,hub_id,telegram_user_id,story,data_json,created_at) VALUES (?,?,?,NULL,?,?)',
+                [$id,$this->hub(),$chat,'{"_v":2}',$this->now()]);
+            $draft=['id'=>$id,'data_json'=>'{"_v":2}','story'=>null];
+        }
+        $data=json_decode($draft['data_json'],true,512,JSON_THROW_ON_ERROR);
+        if(($data['_v']??null)!==2){
+            // Legacy draft: retain it as an optional reference but require new explicit field answers.
+            $data=['_v'=>2];$json=json_encode($data,JSON_THROW_ON_ERROR);
+            $this->query("UPDATE trh_admission_profiles SET data_json=? WHERE id=? AND state='pending'",[$json,$draft['id']]);
+            $draft['data_json']=$json;
+        }
+        $this->portalState($chat,'questionnaire');
+        $this->send($chat,"Вы приняли Кодекс. Заполним короткую анкету для вступления в ДАО Русь. Имя возьмём из Telegram.\n\nКаждый ответ сразу сохранится в вашем профиле Ядра. Имя и город видны вошедшим на портал после вашего первого входа; возраст — только вам, прочее по настройкам профиля. После отправки анкету прочтут участники закрытой ветки «Приёмная» ДАО. Прекратить опрос — /skip; уже заполненный профиль останется.");
+        $this->resumeAdmissionProfile($chat,$draft);
+    }
+
+    private function portalState(string $user,string $state): void
+    {
+        try{PortalProfile::state($this->config,$user,$state);}
+        catch(\Throwable $e){error_log('Portal admission state failed: '.get_class($e));}
     }
 
     private function pendingAdmissionProfile(string $user): ?array
@@ -252,33 +274,51 @@ final class Network
         return $r?:null;
     }
 
-    private function showAdmissionProfile(string $user,array $draft): void
+    private function resumeAdmissionProfile(string $user,array $draft): void
     {
         $data=json_decode($draft['data_json'],true,512,JSON_THROW_ON_ERROR);
+        $next=AdmissionProfile::next($data);
+        $this->setDialog($user,$next===null?'intro:review':'intro:field:'.$next);
+        if($next!==null){$this->send($user,AdmissionProfile::QUESTIONS[$next]);return;}
         $this->send($user,"Проверьте анкету:\n\n".AdmissionProfile::preview($data).
-            "\n\nСохранить её в профиле Ядра? Имя и город будут видны вошедшим на портал. Биография и род занятий — по настройкам видимости (для новой анкеты закрыты). Возраст виден только вам. Уже заполненные поля не перезапишем.\n\nВ обоих вариантах отправки ваш исходный рассказ прочтут участники закрытого чата-форума ДАО. Если выберете только отправку, черновик профиля будет удалён.",
-            self::buttons([[self::b('Сохранить анкету и отправить','trh:n:ap:s:'.$draft['id'])],
-                [self::b('Только отправить рассказ','trh:n:ap:p:'.$draft['id'])],
-                [self::b('Исправить','trh:n:ap:e:'.$draft['id']),self::b('Отменить','trh:n:ap:x:'.$draft['id'])]]));
+            "\n\nОтветы уже сохранены в профиле. Отправить анкету участникам закрытого чата-форума ДАО?",
+            self::buttons([[self::b('Отправить анкету','trh:n:ap:s:'.$draft['id'])],
+                [self::b('Исправить','trh:n:ap:e:'.$draft['id']),self::b('Отменить заявку','trh:n:ap:x:'.$draft['id'])]]));
     }
 
-    private function draftAdmissionProfile(string $user,string $story): string
+    private function draftAdmissionProfile(string $user,string $text,string $state,int $messageId): string
     {
-        try{$data=AdmissionProfile::parse($story);}
-        catch(\InvalidArgumentException $e){$this->send($user,$e->getMessage());return 'intro_profile_invalid';}
-        $id=bin2hex(random_bytes(16));$json=json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
-        $this->db->beginTransaction();
+        // A named lock serializes duplicate and overlapping private answers, without holding DB row locks across databases.
+        $lock='trh:admission:'.substr(hash('sha256',$this->hub().':'.$user),0,40);
+        if((int)$this->query('SELECT GET_LOCK(?,5)',[$lock])->fetchColumn()!==1)return 'intro_profile_busy';
         try{
-            // Serialize this user's draft writes on the existing network row.
-            $this->query('SELECT telegram_user_id FROM trh_net WHERE hub_id=? AND telegram_user_id=? FOR UPDATE',[$this->hub(),$user]);
-            $this->query("DELETE FROM trh_admission_profiles WHERE hub_id=? AND telegram_user_id=? AND state='pending'",[$this->hub(),$user]);
-            $this->query('INSERT INTO trh_admission_profiles(id,hub_id,telegram_user_id,story,data_json,created_at) VALUES (?,?,?,?,?,?)',
-                [$id,$this->hub(),$user,$story,$json,$this->now()]);
-            $this->setDialog($user,'intro:review');
-            $this->db->commit();
-        }catch(\Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
-        $this->showAdmissionProfile($user,['id'=>$id,'data_json'=>$json]);
-        return 'intro_profile_review';
+            $draft=$this->pendingAdmissionProfile($user);
+            if(!$draft){$this->introPrompt($user);return 'intro_profile_question';}
+            $data=json_decode($draft['data_json'],true,512,JSON_THROW_ON_ERROR);
+            if(($data['_v']??null)!==2){$this->introPrompt($user);return 'intro_profile_question';}
+            if($messageId<=($data['_message_id']??0))return 'intro_profile_duplicate';
+            $next=AdmissionProfile::next($data);
+            if($next===null||$state!=='intro:field:'.$next){
+                $this->resumeAdmissionProfile($user,$draft);return $next===null?'intro_profile_review':'intro_profile_question';
+            }
+            try{$value=AdmissionProfile::answer($next,$text);}
+            catch(\InvalidArgumentException $e){$this->send($user,$e->getMessage());return 'intro_profile_invalid';}
+            try{
+                // A blank optional biography is not a request to erase the previously authored one.
+                if($next!=='bio'||$value!=='')PortalProfile::answer($this->config,$user,$next,$value);
+            }catch(\Throwable $e){
+                error_log('Portal admission answer failed: '.get_class($e));
+                $this->send($user,'Не удалось сохранить ответ в профиле. Пожалуйста, повторите этот ответ позже.');
+                return 'intro_profile_save_failed';
+            }
+            $data[$next]=$value;$data['_message_id']=$messageId;
+            $json=json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+            $this->query("UPDATE trh_admission_profiles SET data_json=?,story=? WHERE id=? AND hub_id=? AND telegram_user_id=? AND state='pending'",
+                [$json,AdmissionProfile::preview($data),$draft['id'],$this->hub(),$user]);
+            $draft['data_json']=$json;
+            $this->resumeAdmissionProfile($user,$draft);
+            return AdmissionProfile::next($data)===null?'intro_profile_review':'intro_profile_question';
+        }finally{$this->query('SELECT RELEASE_LOCK(?)',[$lock]);}
     }
 
     private function admissionProfileChoice(string $user,string $choice,string $id,callable $answer,?array $cb): string
@@ -289,21 +329,20 @@ final class Network
         }
         $draft=$this->pendingAdmissionProfile($user);
         if(!$draft||$draft['id']!==$id){$answer('Анкета уже обработана или недоступна.');return 'intro_profile_stale';}
-        if(in_array($choice,['s','p'],true)&&($result=$this->daoAdmissionGate($user))!==null){$answer('Приёмная ДАО');return $result;}
-        // Consume the exact draft only once; old/foreign buttons cannot submit or modify it.
-        if($choice==='s'){
-            $q=$this->query("UPDATE trh_admission_profiles SET state='confirmed',story=NULL,confirmed_at=? WHERE id=? AND hub_id=? AND telegram_user_id=? AND state='pending'",
-                [$this->now(),$id,$this->hub(),$user]);
-        }else{
-            $q=$this->query("DELETE FROM trh_admission_profiles WHERE id=? AND hub_id=? AND telegram_user_id=? AND state='pending'",[$id,$this->hub(),$user]);
+        $data=json_decode($draft['data_json'],true,512,JSON_THROW_ON_ERROR);
+        if($choice==='p'||($choice==='s'&&(($data['_v']??null)!==2||AdmissionProfile::next($data)!==null))){
+            $answer('Анкета обновлена');$this->introPrompt($user);return 'intro_profile_question';
         }
+        if($choice==='s'&&($result=$this->daoAdmissionGate($user))!==null){$answer('Приёмная ДАО');return $result;}
+        // Profile answers already exist in the canonical portal. Do not enqueue a second import.
+        $q=$this->query("DELETE FROM trh_admission_profiles WHERE id=? AND hub_id=? AND telegram_user_id=? AND state='pending'",[$id,$this->hub(),$user]);
         if($q->rowCount()!==1){$answer('Анкета уже обработана.');return 'intro_profile_stale';}
         $this->clearDialog($user);
-        if($choice==='e'){$this->setDialog($user,'intro:dao');$answer('Исправьте рассказ');$this->introPrompt($user);return 'intro_profile_edit';}
-        if($choice==='x'){$answer('Отменено');$this->send($user,'Черновик удалён. Рассказ не отправлен.');return 'intro_profile_cancel';}
-        $answer($choice==='s'?'Анкета сохранена':'Отправляю рассказ');
-        $result=$this->postStory($user,(string)$draft['story']);
-        if($choice==='s')$this->send($user,'Анкета сохранена. При входе на портал через тот же аккаунт Telegram заполненные сведения появятся в вашем профиле: https://daorus.org/auth/profile.php');
+        if($choice==='e'){$answer('Заполните анкету заново');$this->introPrompt($user);return 'intro_profile_edit';}
+        if($choice==='x'){$this->portalState($user,'declined');$answer('Отменено');$this->send($user,'Заявка отменена. Профиль и уже сохранённые ответы остаются. Анкета не отправлена.');return 'intro_profile_cancel';}
+        $answer('Отправляю анкету');
+        $result=$this->postStory($user,AdmissionProfile::preview($data));
+        if($result==='intro_posted')$this->portalState($user,'submitted');
         return $result;
     }
 
@@ -348,6 +387,8 @@ final class Network
     /** A press on the persistent keyboard (or /find, /who, /me, /menu). Null when the text is not a menu item. */
     public function menuAction(string $user, string $text): ?string
     {
+        $state=$this->query('SELECT state FROM trh_dialogs WHERE hub_id=? AND telegram_user_id=?',[$this->hub(),$user])->fetchColumn();
+        if(is_string($state)&&str_starts_with($state,'intro:')&&!str_starts_with($text,'/'))return null;
         $action = self::MENU[trim($text)] ?? null;
         if ($action === null) return null;
         if (!$this->canUse($user)) { $this->welcome($user); return 'welcome'; }
@@ -634,7 +675,7 @@ final class Network
             $this->ensureNet($user);
             Broadcast::admissionConsent($this->db,$user,$this->now(),$updateId);
             if($draft=$this->pendingAdmissionProfile($user)){
-                $this->setDialog($user,'intro:review');$answer('Проверьте анкету');$this->showAdmissionProfile($user,$draft);return 'intro_profile_review';
+                $answer('Продолжим анкету');$this->introPrompt($user);return 'intro_profile_review';
             }
             $this->setDialog($user,'intro:dao');
             $answer('Расскажите о себе');
@@ -651,7 +692,7 @@ final class Network
             // people there (topic «Приёмная»); they decide and send him the invitation. No «welcome», no menu yet.
             if ($this->entrance() !== null && $this->daoStatus($user) !== 'in') {
                 if($draft=$this->pendingAdmissionProfile($user)){
-                    $this->setDialog($user,'intro:review');$answer('Проверьте анкету');$this->showAdmissionProfile($user,$draft);return 'intro_profile_review';
+                    $answer('Продолжим анкету');$this->introPrompt($user);return 'intro_profile_review';
                 }
                 $answer('Расскажите о себе');
                 $this->setDialog($user, 'intro:story');
@@ -665,7 +706,15 @@ final class Network
             $this->send($user, 'Что вас сейчас занимает? Напишите одной фразой — сохраню как ваш интерес и сразу покажу, кто думает о похожем. Не хотите — нажмите любую кнопку внизу.');
             return 'net_joined';
         }
-        if ($data === 'trh:n:later') { $answer('Хорошо'); return 'net_later'; }
+        if(in_array($data,['trh:n:dao:later','trh:n:dao:decline','trh:n:later'],true)){
+            if($cb===null||($cb['message']['chat']['type']??null)!=='private'||(string)($cb['message']['chat']['id']??'')!==$user||($cb['from']['is_bot']??false)){$answer('Недоступно');return 'net_denied';}
+            if($data==='trh:n:dao:decline'){
+                $this->query("DELETE FROM trh_admission_profiles WHERE hub_id=? AND telegram_user_id=? AND state='pending'",[$this->hub(),$user]);
+                $this->clearDialog($user);$this->portalState($user,'declined');
+            }
+            else $this->portalState($user,'deferred');
+            $answer('Хорошо');return 'net_later';
+        }
         if ($cb !== null && (preg_match("/^trh:n:kd:$id$/D", $data, $m) || preg_match("/^trh:n:kk:$id$/D", $data, $m))) return $this->operatorDecision($cb, $m[1], str_starts_with($data, 'trh:n:kd:'));
         if (!$this->canUse($user)) { $answer('Сначала войдите в сеть — нажмите /start'); return 'net_denied'; }
 
@@ -769,21 +818,24 @@ final class Network
         $d = $this->query('SELECT state,updated_at FROM trh_dialogs WHERE hub_id=? AND telegram_user_id=?', [$this->hub(), $user])->fetch();
         if (!$d) return null;
         $text = is_string($m['text'] ?? null) ? trim($m['text']) : null;
-        if ((int)$d['updated_at'] + self::DIALOG_TTL < $this->now() || !$this->canUse($user)) { $this->clearDialog($user); return null; }
+        if ((!str_starts_with($d['state'],'intro:')&&(int)$d['updated_at'] + self::DIALOG_TTL < $this->now()) || !$this->canUse($user)) { $this->clearDialog($user); return null; }
         if ($text === '/skip') {
-            if(str_starts_with($d['state'],'intro:'))$this->query("DELETE FROM trh_admission_profiles WHERE hub_id=? AND telegram_user_id=? AND state='pending'",[$this->hub(),$user]);
+            if(str_starts_with($d['state'],'intro:')){
+                $this->query("DELETE FROM trh_admission_profiles WHERE hub_id=? AND telegram_user_id=? AND state='pending'",[$this->hub(),$user]);
+                $this->portalState($user,'declined');
+            }
             $this->clearDialog($user); $this->send($user, 'Хорошо.'); return 'dialog_skipped';
         }
         if ($text !== null && str_starts_with($text, '/')) { $this->clearDialog($user); return null; }
         $state = (string)$d['state'];
         if ($text === null || $text === '') { $this->send($user, 'Пожалуйста, напишите текстом.'); return 'text_required'; }
-        if (in_array($state,['intro:story','intro:dao','intro:review'],true)) {
+        if (str_starts_with($state,'intro:')) {
             if (mb_strlen($text) > self::STORY_MAX) { $this->send($user, 'Длиннее ' . self::STORY_MAX . ' символов — сократите и пришлите ещё раз.'); return 'too_long'; }
             if (($result=$this->daoAdmissionGate($user))!==null) {
                 if($result!=='start_dao_unknown')$this->clearDialog($user);
                 return $result;
             }
-            return $this->draftAdmissionProfile($user,$text);
+            return $this->draftAdmissionProfile($user,$text,$state,(int)$m['message_id']);
         }
         if (str_starts_with($state, 'entry:')) return $this->saveEntry($user, substr($state, 6), $text);
         if ($state === 'search') { $this->clearDialog($user); return $this->search($user, $text); }
