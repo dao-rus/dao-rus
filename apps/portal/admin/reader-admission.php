@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/reader-profile.php';
+require_once __DIR__.'/reader-network.php';
 
 // Server-side only. The caller must have authenticated a private Telegram update.
 function reader_bot_register(PDO $db,string $id,string $name,?string $username): bool {
@@ -44,6 +45,7 @@ function reader_bot_answer(PDO $db,string $id,string $field,mixed $value): void 
             rp_apply($db,$id,'save_profile',$post);
             ra_event($db,$id,'save_profile');
         }
+        if($field==='residence_name'&&rp_text((string)$value,200)!=='')rn_ensure_id($db,$id);
         $db->commit();
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
