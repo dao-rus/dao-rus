@@ -6,11 +6,11 @@ use PDO;
 
 final class Broadcast
 {
-    public const ADMISSION_NOTICE = 'Вступая в сообщество, вы соглашаетесь получать от бота Приёмной служебные сообщения о деятельности сообщества, важных событиях и организационных вопросах. Это не новостная и не рекламная рассылка. Отказаться от оповещений можно командой /unsubscribe.';
-    public const EXISTING_NOTICE = 'Приёмная ДАО Русь может присылать служебные сообщения о деятельности сообщества, важных событиях и организационных вопросах. Сообщения отправляются по необходимости, а не по расписанию. Это не новостная и не рекламная рассылка. Отказаться от оповещений можно командой /unsubscribe.';
+    public const ADMISSION_NOTICE = 'Вступая в сообщество, вы соглашаетесь получать от Хранителя служебные сообщения о деятельности сообщества, важных событиях и организационных вопросах. Это не новостная и не рекламная рассылка. Отказаться от оповещений можно командой /unsubscribe.';
+    public const EXISTING_NOTICE = 'Хранитель ДАО Русь может присылать служебные сообщения о деятельности сообщества, важных событиях и организационных вопросах. Сообщения отправляются по необходимости, а не по расписанию. Это не новостная и не рекламная рассылка. Отказаться от оповещений можно командой /unsubscribe.';
 
     public const CONTACT_URL = 'https://t.me/Daorus_bot?start=connect';
-    public const CONTACT_LABEL = 'Активировать личную связь с Приёмной';
+    public const CONTACT_LABEL = 'Активировать личную связь с Хранителем';
     public static function contactButton(): array {
         return ['text'=>self::CONTACT_LABEL,'url'=>self::CONTACT_URL];
     }
@@ -114,11 +114,10 @@ final class Broadcast
         if($text==='/start connect'){
             $q=$db->prepare('SELECT opted_in FROM trh_broadcast_subscriptions WHERE telegram_user_id=?');
             $q->execute([$id]);$permission=$q->fetchColumn();
-            if((int)$permission===1){
-                $bot->call('sendMessage',['chat_id'=>$id,'text'=>'Личная связь с Приёмной активирована. Служебные оповещения разрешены. Чтобы связаться с организаторами, напишите сюда.']);
-                return 'broadcast_contact_active';
-            }
-            // Opening a conversation does not grant or restore consent. The normal confirmation below does.
+            // Personal contact is independent of permission for proactive broadcasts.
+            $notice=(int)$permission===1?'Служебные оповещения разрешены.':'Служебные оповещения не разрешены.';
+            $bot->call('sendMessage',['chat_id'=>$id,'text'=>'Личная связь с Хранителем активирована. '.$notice.' Настроить оповещения можно отдельно: /notifications.']);
+            return 'broadcast_contact_active';
         }
         if($text!=='/unsubscribe'){
             $bot->call('sendMessage',['chat_id'=>$id,'text'=>self::EXISTING_NOTICE,'reply_markup'=>['inline_keyboard'=>[[['text'=>'Разрешить оповещения','callback_data'=>'trh:notice:allow:v1']]]]]);
