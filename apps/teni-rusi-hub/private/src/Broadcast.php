@@ -48,7 +48,7 @@ final class Broadcast
             // A private conversation is necessary for the outer circle; membership is checked afresh.
             // Active consent is part of group 0 membership, not merely a delivery filter.
             $sql='SELECT p.telegram_user_id FROM trh_people p JOIN trh_broadcast_subscriptions s ON s.telegram_user_id=p.telegram_user_id AND s.opted_in=1';
-            $sql.=' WHERE p.hub_id=? AND p.private_contact_at IS NOT NULL AND (p.guardian_link_status IS NULL OR p.guardian_link_status<>'declined') AND NOT EXISTS (SELECT 1 FROM trh_roster_membership r WHERE r.telegram_user_id=p.telegram_user_id AND r.hub_id IN (?,?) AND r.is_member=1)';
+            $sql.=' WHERE p.hub_id=? AND p.private_contact_at IS NOT NULL AND (p.guardian_link_status IS NULL OR p.guardian_link_status<>\'declined\') AND NOT EXISTS (SELECT 1 FROM trh_roster_membership r WHERE r.telegram_user_id=p.telegram_user_id AND r.hub_id IN (?,?) AND r.is_member=1)';
             $args=[$hub,$hub,$dao];
             if($id!==null){$sql.=' AND p.telegram_user_id=?';$args[]=$id;}
             $q=$db->prepare($sql);$q->execute($args);
