@@ -43,6 +43,7 @@ function rp_form(array $p,string $csrf,array $draft=[],array $network=[]): strin
         .rp_input('occupation','Род занятий',$p['occupation'],255)
         .rp_input('education','Образование',$p['education'],255)
         .rp_input('family_status','Семейное положение',$p['family_status'],100)
+        .(empty($p['birth_date'])&&!empty($p['age'])?'<p class="rp-muted">Возраст из анкеты: '.h($p['age']).' (на момент заполнения)</p>':'')
         .'<label class="rp-field"><span>Дата рождения</span><input type="date" name="birth_date" min="1000-01-01" max="'.h(gmdate('Y-m-d')).'" value="'.h($p['birth_date']??'').'"></label>'
         .'<label class="rp-field"><span>Кому виден род занятий</span>'.rp_vis_select('facts_visibility',$p['facts_visibility']).'</label><p class="rp-muted">Указанные город и интересы видны вошедшим на портал и определяют ваши сообщества. Биография, род занятий и ресурсы отображаются по вашим настройкам.</p></section>';
     if(($draft['action']??null)==='save_all')foreach(['show_avatar','show_contact'] as $k)$network[$k]=($draft[$k]??'0')==='1';

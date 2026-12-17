@@ -18,6 +18,7 @@ try {
     $a=reader_current();
     if(!$a){if($method==='POST'){http_response_code(403);exit;}reader_redirect('/auth/start.php?next=%2Fauth%2Fprofile.php');}
     $csrf=$_SESSION['csrf'];$db=db();$error='';$draft=[];$statusCode=200;
+    if($method==='GET'){require_once __DIR__.'/../admin/reader-admission.php';reader_admission_sync($db,$a['id']);}
     if($method==='POST'){
         if(!rp_csrf($_POST['csrf']??null,$csrf)){http_response_code(403);exit;}
         try{

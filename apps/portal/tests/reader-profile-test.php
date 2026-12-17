@@ -74,6 +74,21 @@ if(in_array('--db-temp',$argv??[],true)){
     unset($invalid['interests'][$second]);
     rp_change($db,'101',$invalid);
     rp_check(rp_load($db,'101')['birth_date']===null&&(int)rp_load($db,'101')['age']===53);
+    require_once __DIR__.'/../admin/reader-admission.php';
+    $d=['id'=>str_repeat('a',32),'telegram_user_id'=>'102','state'=>'confirmed','data_json'=>json_encode(['display_name'=>'Иван','residence_name'=>'Тула','occupation'=>'Инженер','bio'=>'О себе','age'=>34])];
+    rp_check(!reader_admission_import($db,'101',$d));
+    rp_check(!reader_admission_import($db,'102',array_replace($d,['state'=>'pending'])));
+    rp_check(reader_admission_import($db,'102',$d));
+    $a=rp_load($db,'102');rp_check($a['display_name']==='Иван'&&$a['residence_name']==='Тула'&&$a['occupation']==='Инженер'&&$a['bio']==='О себе'&&(int)$a['age']===34);
+    rp_check($a['bio_visibility']==='private'&&$a['facts_visibility']==='private'&&$a['birth_date']===null);
+    rp_check(str_contains(rp_form($a,'test'),'Возраст из анкеты: 34'));
+    rp_check(rd_balance($db,'102')==='0.100000');
+    rp_change($db,'102',array_replace($draft,['display_name'=>'Новое имя','residence_name'=>'','occupation'=>'','bio'=>'','age'=>'','birth_date'=>'1990-01-01']));
+    rp_check(reader_admission_import($db,'102',$d));
+    $a=rp_load($db,'102');rp_check($a['display_name']==='Новое имя'&&$a['residence_name']===null&&$a['occupation']===null&&$a['bio']===''&&$a['age']===null);
+    $d['id']=str_repeat('b',32);rp_check(reader_admission_import($db,'102',$d));
+    $a=rp_load($db,'102');rp_check($a['display_name']==='Новое имя'&&$a['residence_name']==='Тула'&&$a['age']===null&&$a['birth_date']==='1990-01-01');
+    rp_check(rd_balance($db,'102')==='0.100000');
     echo "READER_PROFILE_DB_TEST_OK\n";
 }
 echo "READER_PROFILE_TEST_OK\n";

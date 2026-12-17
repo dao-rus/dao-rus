@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace TeniRusi;
 
 use PDO;
+require_once __DIR__.'/AdmissionProfile.php';
 
 /**
  * The switchboard (docs/architecture/switchboard-protocol-v0.md), step 1: the Telegram bot
@@ -185,6 +186,11 @@ final class Network
     public function startDao(string $chat): string
     {
         if (($result=$this->daoAdmissionGate($chat))!==null) return $result;
+        if ($draft=$this->pendingAdmissionProfile($chat)) {
+            $this->setDialog($chat,'intro:review');
+            $this->showAdmissionProfile($chat,$draft);
+            return 'start_dao_review';
+        }
         $dialog=$this->query('SELECT state,updated_at FROM trh_dialogs WHERE hub_id=? AND telegram_user_id=?',[$this->hub(),$chat])->fetch();
         if ($dialog && in_array($dialog['state'],['intro:story','intro:dao'],true)
             && (int)$dialog['updated_at']+self::DIALOG_TTL >= $this->now() && $this->canUse($chat)) {
@@ -237,7 +243,68 @@ final class Network
 
     private function introPrompt(string $chat): void
     {
-        $this->send($chat,"Вы приняли правила. Чтобы вступить в ДАО, представьтесь участникам.\n\nРасскажите кратко о себе: как вас зовут, сколько вам лет, где живёте и чем занимаетесь.\n\nЭтот рассказ бот перешлёт в ветку «Приёмная» чата ДАО: его прочтут участники ДАО и решат о вступлении. Бот сам рассказ не хранит. Не хотите публиковать — /skip.");
+        $this->send($chat,"Вы приняли правила. Чтобы вступить в ДАО, представьтесь участникам.\n\nРасскажите о себе одним сообщением (до 1500 знаков). Если хотите заполнить профиль Ядра, можно скопировать шаблон:\n\nИмя:\nВозраст:\nГород:\nЗанятие:\nО себе:\n\nЛюбое поле можно пропустить. Можно также написать свободный рассказ. Сначала бот сохранит черновик и покажет, какие сведения попадут в профиль. Затем вы решите: сохранить анкету и отправить рассказ в закрытую ветку «Приёмная» ДАО или только отправить рассказ. Отменить — /skip.");
+    }
+
+    private function pendingAdmissionProfile(string $user): ?array
+    {
+        $r=$this->query("SELECT * FROM trh_admission_profiles WHERE hub_id=? AND telegram_user_id=? AND state='pending' ORDER BY created_at DESC,id DESC LIMIT 1",[$this->hub(),$user])->fetch();
+        return $r?:null;
+    }
+
+    private function showAdmissionProfile(string $user,array $draft): void
+    {
+        $data=json_decode($draft['data_json'],true,512,JSON_THROW_ON_ERROR);
+        $this->send($user,"Проверьте анкету:\n\n".AdmissionProfile::preview($data).
+            "\n\nСохранить её в профиле Ядра? Имя и город будут видны вошедшим на портал. Биография и род занятий — по настройкам видимости (для новой анкеты закрыты). Возраст виден только вам. Уже заполненные поля не перезапишем.\n\nВ обоих вариантах отправки ваш исходный рассказ прочтут участники закрытого чата-форума ДАО. Если выберете только отправку, черновик профиля будет удалён.",
+            self::buttons([[self::b('Сохранить анкету и отправить','trh:n:ap:s:'.$draft['id'])],
+                [self::b('Только отправить рассказ','trh:n:ap:p:'.$draft['id'])],
+                [self::b('Исправить','trh:n:ap:e:'.$draft['id']),self::b('Отменить','trh:n:ap:x:'.$draft['id'])]]));
+    }
+
+    private function draftAdmissionProfile(string $user,string $story): string
+    {
+        try{$data=AdmissionProfile::parse($story);}
+        catch(\InvalidArgumentException $e){$this->send($user,$e->getMessage());return 'intro_profile_invalid';}
+        $id=bin2hex(random_bytes(16));$json=json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+        $this->db->beginTransaction();
+        try{
+            // Serialize this user's draft writes on the existing network row.
+            $this->query('SELECT telegram_user_id FROM trh_net WHERE hub_id=? AND telegram_user_id=? FOR UPDATE',[$this->hub(),$user]);
+            $this->query("DELETE FROM trh_admission_profiles WHERE hub_id=? AND telegram_user_id=? AND state='pending'",[$this->hub(),$user]);
+            $this->query('INSERT INTO trh_admission_profiles(id,hub_id,telegram_user_id,story,data_json,created_at) VALUES (?,?,?,?,?,?)',
+                [$id,$this->hub(),$user,$story,$json,$this->now()]);
+            $this->setDialog($user,'intro:review');
+            $this->db->commit();
+        }catch(\Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+        $this->showAdmissionProfile($user,['id'=>$id,'data_json'=>$json]);
+        return 'intro_profile_review';
+    }
+
+    private function admissionProfileChoice(string $user,string $choice,string $id,callable $answer,?array $cb): string
+    {
+        if($cb===null||($cb['message']['chat']['type']??null)!=='private'
+            ||(string)($cb['message']['chat']['id']??'')!==$user||($cb['from']['is_bot']??false)){
+            $answer('Недоступно');return 'net_denied';
+        }
+        $draft=$this->pendingAdmissionProfile($user);
+        if(!$draft||$draft['id']!==$id){$answer('Анкета уже обработана или недоступна.');return 'intro_profile_stale';}
+        if(in_array($choice,['s','p'],true)&&($result=$this->daoAdmissionGate($user))!==null){$answer('Приёмная ДАО');return $result;}
+        // Consume the exact draft only once; old/foreign buttons cannot submit or modify it.
+        if($choice==='s'){
+            $q=$this->query("UPDATE trh_admission_profiles SET state='confirmed',story=NULL,confirmed_at=? WHERE id=? AND hub_id=? AND telegram_user_id=? AND state='pending'",
+                [$this->now(),$id,$this->hub(),$user]);
+        }else{
+            $q=$this->query("DELETE FROM trh_admission_profiles WHERE id=? AND hub_id=? AND telegram_user_id=? AND state='pending'",[$id,$this->hub(),$user]);
+        }
+        if($q->rowCount()!==1){$answer('Анкета уже обработана.');return 'intro_profile_stale';}
+        $this->clearDialog($user);
+        if($choice==='e'){$this->setDialog($user,'intro:dao');$answer('Исправьте рассказ');$this->introPrompt($user);return 'intro_profile_edit';}
+        if($choice==='x'){$answer('Отменено');$this->send($user,'Черновик удалён. Рассказ не отправлен.');return 'intro_profile_cancel';}
+        $answer($choice==='s'?'Анкета сохранена':'Отправляю рассказ');
+        $result=$this->postStory($user,(string)$draft['story']);
+        if($choice==='s')$this->send($user,'Анкета сохранена. При входе на портал через тот же аккаунт Telegram заполненные сведения появятся в вашем профиле: https://daorus.org/auth/profile.php');
+        return $result;
     }
 
     public function welcome(string $chat): void
@@ -440,7 +507,7 @@ final class Network
         return null;
     }
 
-    /** Forwards a newcomer's story to the «Приёмная» topic of the DAO chat, under his name. The text is not stored here. */
+    /** Forwards the applicant's explicitly submitted original story to the closed DAO forum. */
     private function postStory(string $user, string $story): string
     {
         $e = $this->entrance();
@@ -551,6 +618,8 @@ final class Network
     private function handle(string $user, string $data, callable $answer, ?array $cb, int $updateId = 0): string
     {
         $id = '([a-f0-9]{32})';
+        if (preg_match('/^trh:n:ap:([spex]):([a-f0-9]{32})$/D',$data,$m))
+            return $this->admissionProfileChoice($user,$m[1],$m[2],$answer,$cb);
         if ($data === 'trh:n:join') {
             $answer('Условия приёма обновились');
             $this->welcome($user);
@@ -564,6 +633,9 @@ final class Network
             if (($result=$this->daoAdmissionGate($user))!==null) { $answer('Приёмная ДАО');return $result; }
             $this->ensureNet($user);
             Broadcast::admissionConsent($this->db,$user,$this->now(),$updateId);
+            if($draft=$this->pendingAdmissionProfile($user)){
+                $this->setDialog($user,'intro:review');$answer('Проверьте анкету');$this->showAdmissionProfile($user,$draft);return 'intro_profile_review';
+            }
             $this->setDialog($user,'intro:dao');
             $answer('Расскажите о себе');
             $this->introPrompt($user);
@@ -578,6 +650,9 @@ final class Network
             // The DAO is its chat, and the bot cannot let anyone into it. A newcomer introduces himself to the
             // people there (topic «Приёмная»); they decide and send him the invitation. No «welcome», no menu yet.
             if ($this->entrance() !== null && $this->daoStatus($user) !== 'in') {
+                if($draft=$this->pendingAdmissionProfile($user)){
+                    $this->setDialog($user,'intro:review');$answer('Проверьте анкету');$this->showAdmissionProfile($user,$draft);return 'intro_profile_review';
+                }
                 $answer('Расскажите о себе');
                 $this->setDialog($user, 'intro:story');
                 $this->introPrompt($user);
@@ -695,18 +770,20 @@ final class Network
         if (!$d) return null;
         $text = is_string($m['text'] ?? null) ? trim($m['text']) : null;
         if ((int)$d['updated_at'] + self::DIALOG_TTL < $this->now() || !$this->canUse($user)) { $this->clearDialog($user); return null; }
-        if ($text === '/skip') { $this->clearDialog($user); $this->send($user, 'Хорошо.'); return 'dialog_skipped'; }
+        if ($text === '/skip') {
+            if(str_starts_with($d['state'],'intro:'))$this->query("DELETE FROM trh_admission_profiles WHERE hub_id=? AND telegram_user_id=? AND state='pending'",[$this->hub(),$user]);
+            $this->clearDialog($user); $this->send($user, 'Хорошо.'); return 'dialog_skipped';
+        }
         if ($text !== null && str_starts_with($text, '/')) { $this->clearDialog($user); return null; }
         $state = (string)$d['state'];
         if ($text === null || $text === '') { $this->send($user, 'Пожалуйста, напишите текстом.'); return 'text_required'; }
-        if (in_array($state,['intro:story','intro:dao'],true)) {
+        if (in_array($state,['intro:story','intro:dao','intro:review'],true)) {
             if (mb_strlen($text) > self::STORY_MAX) { $this->send($user, 'Длиннее ' . self::STORY_MAX . ' символов — сократите и пришлите ещё раз.'); return 'too_long'; }
-            if ($state==='intro:dao' && ($result=$this->daoAdmissionGate($user))!==null) {
+            if (($result=$this->daoAdmissionGate($user))!==null) {
                 if($result!=='start_dao_unknown')$this->clearDialog($user);
                 return $result;
             }
-            $this->clearDialog($user);
-            return $this->postStory($user, $text);
+            return $this->draftAdmissionProfile($user,$text);
         }
         if (str_starts_with($state, 'entry:')) return $this->saveEntry($user, substr($state, 6), $text);
         if ($state === 'search') { $this->clearDialog($user); return $this->search($user, $text); }

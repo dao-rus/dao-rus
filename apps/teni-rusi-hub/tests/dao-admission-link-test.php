@@ -6,7 +6,7 @@ use TeniRusi\Hub;
 use TeniRusi\Bot;
 $db=\TeniRusi\database(\TeniRusi\configuration());
 $schema=file_get_contents(__DIR__.'/../private/schema.sql');
-foreach(['trh_requests','trh_consents','trh_slots','trh_memberships','trh_people','trh_exclusions','trh_net','trh_reviews','trh_dialogs','trh_roster_membership','trh_broadcast_subscriptions'] as $table){
+foreach(['trh_requests','trh_consents','trh_slots','trh_memberships','trh_people','trh_exclusions','trh_net','trh_reviews','trh_dialogs','trh_roster_membership','trh_broadcast_subscriptions','trh_admission_profiles'] as $table){
     if(!preg_match('/CREATE TABLE (?:IF NOT EXISTS )?'.preg_quote($table,'/').' \((.*?)\) ENGINE=InnoDB[^;]*;/s',$schema,$m))throw new RuntimeException('Missing schema: '.$table);
     $sql=preg_replace('/,\s*FOREIGN KEY[^\n]*/','',$m[1]);
     $db->exec('CREATE TEMPORARY TABLE '.$table.' ('.$sql.') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
@@ -51,7 +51,21 @@ eq($number("SELECT COUNT(*) FROM trh_broadcast_subscriptions WHERE telegram_user
 eq($db->query("SELECT state FROM trh_dialogs WHERE telegram_user_id='103'")->fetchColumn(),'intro:dao');
 eq($msg(103,'/start dao'),'start_dao_story');
 $bot->calls=[];
-eq($msg(103,'Test story'),'intro_posted');
+eq($msg(103,"Имя: Иван\nВозраст: 34\nГород: Тула\nЗанятие: Инженер\nО себе: Люблю историю"),'intro_profile_review');
+eq($number("SELECT COUNT(*) FROM trh_admission_profiles WHERE state='pending'"),1);
+eq($number("SELECT COUNT(*) FROM trh_admission_profiles WHERE state='confirmed'"),0);
+eq(count(array_filter($bot->calls,static fn($r)=>$r[0]==='sendMessage'&&$r[1]['chat_id']==='-1001234567891')),0);
+$draft=$db->query("SELECT * FROM trh_admission_profiles WHERE telegram_user_id='103'")->fetch();
+eq(json_decode($draft['data_json'],true),['display_name'=>'Иван','age'=>34,'residence_name'=>'Тула','occupation'=>'Инженер','bio'=>'Люблю историю']);
+$profileClick=static function(int $user,string $data,string $type='private')use($hub,&$event):string{
+    return $hub->receive(['update_id'=>++$event,'callback_query'=>['id'=>'callback','from'=>['id'=>$user,'is_bot'=>false],'message'=>['chat'=>['type'=>$type,'id'=>$user]],'data'=>$data]]);
+};
+eq($profileClick(102,'trh:n:ap:s:'.$draft['id']),'intro_profile_stale');
+eq($profileClick(103,'trh:n:ap:s:'.$draft['id'],'group'),'net_denied');
+eq($msg(103,'/start dao'),'start_dao_review');
+eq($profileClick(103,'trh:n:ap:s:'.$draft['id']),'intro_posted');
+eq($number("SELECT COUNT(*) FROM trh_admission_profiles WHERE state='confirmed' AND story IS NULL"),1);
+eq($profileClick(103,'trh:n:ap:s:'.$draft['id']),'intro_profile_stale');
 $forum=array_values(array_filter($bot->calls,static fn($r)=>$r[0]==='sendMessage'&&$r[1]['chat_id']==='-1001234567891'));
 eq(count($forum),1);eq($forum[0][1]['message_thread_id'],42);
 eq($number("SELECT dao_intro_posted_at FROM trh_net WHERE telegram_user_id='103'"),$now);
@@ -68,6 +82,23 @@ $db->exec("INSERT INTO trh_net(hub_id,telegram_user_id,accepted_at,code_version)
 eq($msg(104,'/start dao'),'start_dao');
 $db->exec("INSERT INTO trh_exclusions(hub_id,telegram_user_id,excluded_at) VALUES ('test-hub','105',1)");
 eq($msg(105,'/start dao'),'start_dao_denied');
+eq($msg(107,'/start dao'),'start_dao');eq($accept(107),'net_joined');
+eq($msg(107,'Возраст: 300'),'intro_profile_invalid');
+eq($msg(107,'Свободный рассказ'),'intro_profile_review');
+$draft2=$db->query("SELECT * FROM trh_admission_profiles WHERE telegram_user_id='107'")->fetch();
+eq(json_decode($draft2['data_json'],true),['bio'=>'Свободный рассказ']);
+eq($profileClick(107,'trh:n:ap:e:'.$draft2['id']),'intro_profile_edit');
+eq($number("SELECT COUNT(*) FROM trh_admission_profiles WHERE telegram_user_id='107'"),0);
+eq($msg(107,'Новый рассказ'),'intro_profile_review');
+$draft2=$db->query("SELECT * FROM trh_admission_profiles WHERE telegram_user_id='107'")->fetch();
+eq($profileClick(107,'trh:n:ap:p:'.$draft2['id']),'intro_posted');
+eq($number("SELECT COUNT(*) FROM trh_admission_profiles WHERE telegram_user_id='107'"),0);
+eq($msg(108,'/start dao'),'start_dao');eq($accept(108),'net_joined');
+eq($msg(108,'Мой рассказ'),'intro_profile_review');
+$draft2=$db->query("SELECT * FROM trh_admission_profiles WHERE telegram_user_id='108'")->fetch();
+eq($profileClick(108,'trh:n:ap:x:'.$draft2['id']),'intro_profile_cancel');
+eq($number("SELECT COUNT(*) FROM trh_admission_profiles WHERE telegram_user_id='108'"),0);
+eq($number("SELECT COUNT(*) FROM trh_net WHERE telegram_user_id='108' AND dao_intro_posted_at IS NOT NULL"),0);
 // The activation link is visible before approval, even when Telegram later closes the temporary chat.
 $offer=(new ReflectionMethod($hub,'offerMessage'))->invoke($hub,['id'=>str_repeat('a',32),'telegram_user_id'=>'106','offer_target'=>'106']);
 eq(count($offer['reply_markup']['inline_keyboard']),1);
