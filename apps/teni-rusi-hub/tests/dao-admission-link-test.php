@@ -21,7 +21,7 @@ final class DaoFakeBot implements Bot{
             $status=$this->membership[$params['user_id']]??'left';
             return $status==='unknown'?['ok'=>false,'error_code'=>500]:['ok'=>true,'result'=>['status'=>$status]];
         }
-        if($this->failPrompt&&$method==='sendMessage'&&str_contains($params['text']??'','Вступить')===false&&str_contains($params['text']??'','Правила приняты.'))return ['ok'=>false,'error_code'=>403];
+        if($this->failPrompt&&$method==='sendMessage'&&str_contains($params['text']??'','Правила приняты.'))return ['ok'=>false,'error_code'=>403];
         return ['ok'=>true,'result'=>['message_id'=>42]];
     }
 }
@@ -87,7 +87,7 @@ $click=static function(int $user,string $data)use($hub,&$event):string{
     return $hub->receive(['update_id'=>++$event,'callback_query'=>['id'=>'callback','from'=>['id'=>$user,'is_bot'=>false],'message'=>['chat'=>['type'=>'private','id'=>$user]],'data'=>$data]]);
 };
 $status=static function(string $id)use($db):array{
-    $q=$db->prepare('SELECT status,outcome,retry_at FROM trh_requests WHERE id=?');$q->execute([$id]);return $q->fetch();
+    $q=$db->prepare('SELECT status,outcome,retry_at,offer_state FROM trh_requests WHERE id=?');$q->execute([$id]);return $q->fetch();
 };
 $approvals=static fn()=>count(array_filter($bot->calls,static fn($r)=>$r[0]==='approveChatJoinRequest'));
 $bot->calls=[];$id=$join(201);
@@ -104,9 +104,24 @@ eq($click(203,'trh:a2:'.$id),'handled');eq($approvals(),0);
 eq($msg(203,'/start connect'),'broadcast_contact_active');eq($status($id)['status'],'approved');eq($approvals(),1);
 $bot->calls=[];$id=$join(204);
 eq($click(204,'trh:a2:'.$id),'handled');$hub->decision($id);eq($approvals(),0);
-$now+=Hub::CONTACT_GRACE;$hub->decision($id);eq($status($id)['status'],'approved');eq($approvals(),1);
+$now=(int)$status($id)['retry_at'];
+// Place the simulated clock in daytime Moscow, after the reminder deadline.
+while((int)gmdate('G',$now+10800)<9||(int)gmdate('G',$now+10800)>=23)$now+=3600;
+$hub->decision($id);eq($status($id)['outcome'],'contact_wait');eq($approvals(),0);
+$hub->contactReminder($id);eq($status($id)['outcome'],'contact_wait');eq($approvals(),0);
+eq(str_contains($last()['text'],'Напоминание: Кодекс уже принят.'),true);
+eq($last()['reply_markup']['inline_keyboard'][1][0]['callback_data'],'trh:skipcontact:'.$id);
+eq((int)$status($id)['retry_at']>$now,true);
+$before=count($bot->calls);$hub->contactReminder($id);eq(count($bot->calls),$before);
+eq($click(204,'trh:skipcontact:'.$id),'contact_skipped');eq($approvals(),1);
 $bot->calls=[];$id=$join(205);
 eq($click(205,'trh:r:'.$id),'handled');eq($status($id)['status'],'declined');eq($approvals(),0);
 $bot->calls=[];$id=$join(206);$bot->failPrompt=true;
-eq($click(206,'trh:a2:'.$id),'handled');eq($status($id)['status'],'approved');eq($approvals(),1);
+eq($click(206,'trh:a2:'.$id),'handled');eq($status($id)['outcome'],'contact_wait');eq($status($id)['offer_state'],'awaiting_start');eq($approvals(),0);
+$hub->decision($id);eq($approvals(),0);
+$before=count($bot->calls);$hub->contactReminder($id);eq(count($bot->calls),$before);
+$bot->failPrompt=false;
+// Retry the old acceptance button: do not record consent again; restore the second phase.
+eq($click(206,'trh:a2:'.$id),'handled');eq($status($id)['offer_state'],'sent');eq($approvals(),0);
+eq($click(206,'trh:skipcontact:'.$id),'contact_skipped');eq($status($id)['status'],'approved');eq($approvals(),1);
 echo "DAO admission and sequential hub contact tests: OK (fake bot; no live messages)\n";

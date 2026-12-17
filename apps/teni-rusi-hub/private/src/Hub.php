@@ -8,7 +8,6 @@ final class Hub
 {
     // Runtime projection of docs/governance/code.md, version 0.1.
     public const CODE_VERSION = '0.1';
-    public const CONTACT_GRACE = 120;
     public const CODE = "1. Не нападай первым.\n2. Стой за свою свободу, уважай чужую. Границы свобод определяют договор и вече.\n3. Власть принадлежит народу.";
     private $clock;
     private Community $community;
@@ -359,8 +358,8 @@ final class Hub
     private function startReply(string $chatId, ?string $id): void
     {
         $r = $id ? $this->row($id) : null;
-        if ($r && $r['status']==='approval_pending' && $r['outcome']==='contact_wait' && (int)$r['retry_at']>$this->now()) {
-            $this->contactPrompt($r,$chatId);
+        if ($r && $r['status']==='approval_pending' && $r['outcome']==='contact_wait') {
+            $this->contactReminder($r['id'],true,$chatId);
             return;
         }
         $settled = !$r || in_array($r['status'], ['approved', 'superseded', 'declined'], true);
@@ -446,11 +445,17 @@ final class Hub
         $reviewed = false;
         $accepted = false;
         $refresh = false;
-        $message = $this->locked((string)$cb['from']['id'], function (array $slot) use ($match, $updateId, &$reviewed, &$accepted, &$refresh) {
+        $resumeContact = false;
+        $message = $this->locked((string)$cb['from']['id'], function (array $slot) use ($match, $updateId, &$reviewed, &$accepted, &$refresh, &$resumeContact) {
             $r = $this->query('SELECT * FROM trh_requests WHERE id=? AND hub_id=?',
                 [$match[2], $this->config['hub_id']])->fetch();
             if (!$r || $slot['current_request_id'] !== $r['id'] || $slot['telegram_user_id'] !== $r['telegram_user_id'] ||
-                $r['status'] !== 'pending' || $r['code_version'] !== self::CODE_VERSION) return 'Заявка уже обработана или недоступна.';
+                $r['code_version'] !== self::CODE_VERSION) return 'Заявка уже обработана или недоступна.';
+            if ($r['status']==='approval_pending' && $r['outcome']==='contact_wait' && in_array($match[1],['a','a2'],true)) {
+                $resumeContact=true;
+                return 'Кодекс уже принят. Завершите выбор личной связи.';
+            }
+            if ($r['status'] !== 'pending') return 'Заявка уже обработана или недоступна.';
             if ((int)$r['expires_at'] <= $this->now()) {
                 $this->expire($r['id']);
                 return 'Срок ответа истёк.';
@@ -476,9 +481,9 @@ final class Hub
                 $reviewed = true;
                 return 'Согласие сохранено. Ранее вы были исключены из хаба, поэтому заявку рассмотрят организаторы.';
             }
-            // Give the applicant a short optional contact step before closing Telegram's temporary chat.
-            $this->query("UPDATE trh_requests SET status='approval_pending',decision_reason='accepted',accepted_at=?,offer_state='none',outcome='contact_wait',retry_at=? WHERE id=?",
-                [$this->now(),$this->now()+self::CONTACT_GRACE,$r['id']]);
+            // Wait for an explicit contact choice. retry_at schedules reminders, never approval.
+            $this->query("UPDATE trh_requests SET status='approval_pending',decision_reason='accepted',accepted_at=?,offer_state='queued',outcome='contact_wait',retry_at=? WHERE id=?",
+                [$this->now(),$this->now(),$r['id']]);
             $accepted = true;
             return 'Согласие сохранено.';
         });
@@ -496,24 +501,66 @@ final class Hub
                 ]]]]);
             return 'handled';
         }
-        if ($accepted && $request) {
-            // The offer's original chat may still be writable until the join decision.
-            try {
-                $sent=$this->contactPrompt($request,(string)($request['offer_target']??$request['telegram_user_id']));
-                if (empty($sent['ok'])) $this->finishContact($request['telegram_user_id'],$request['id']);
-            } catch (\Throwable $e) {
-                // The optional prompt must not prevent the already consented admission.
-                $this->finishContact($request['telegram_user_id'],$request['id']);
-            }
+        if (($accepted||$resumeContact) && $request) {
+            $target=(string)($cb['message']['chat']['id']??$request['offer_target']??$request['telegram_user_id']);
+            // Use the known applicant chat, not an arbitrary callback message chat.
+            if (!in_array($target,[$request['telegram_user_id'],$request['user_chat_id']],true))
+                $target=(string)($request['offer_target']??$request['telegram_user_id']);
+            $this->contactReminder($request['id'],true,$target);
         } elseif ($request && $request['telegram_user_id'] === (string)$cb['from']['id']) $this->decision($match[2]);
         return 'handled';
     }
 
-    private function contactPrompt(array $r,string $target): array
+    private function contactPrompt(array $r,string $target,bool $reminder=false): array
     {
+        $text=($reminder?"Напоминание: Кодекс уже принят. Ваша заявка ожидает завершения.":"Правила приняты.").
+            "\n\nЧтобы получать сообщения от Приёмной после вступления, активируйте личную связь с ботом. Если Telegram предложит — нажмите Start (Запустить).".
+            "\n\nЕсли не хотите подключать связь, выберите «Вступить без активации». Пока вы не выберете один из вариантов, заявка останется в ожидании.";
         return $this->bot->call('sendMessage',['chat_id'=>$target,
-            'text'=>$this->community->addressedTo($r['telegram_user_id'],"Правила приняты.\n\nЧтобы Приёмная могла писать вам после вступления, активируйте личную связь с ботом. Если Telegram предложит — нажмите Start (Запустить).\n\nВы можете вступить и без активации. Если ничего не нажмёте, допуск продолжится автоматически через 2 минуты."),
+            'text'=>$this->community->addressedTo($r['telegram_user_id'],$text),
             'reply_markup'=>['inline_keyboard'=>[[Broadcast::contactButton()],[['text'=>'Вступить без активации','callback_data'=>'trh:skipcontact:'.$r['id']]]]]]);
+    }
+
+    /** A separate reminder phase. Never release the admission on delivery failure or time alone. */
+    public function contactReminder(string $id,bool $userInitiated=false,?string $target=null): void
+    {
+        if (!$userInitiated && $this->quietHours()) return;
+        $initial=$this->row($id);
+        if (!$initial) return;
+        $r=$this->locked($initial['telegram_user_id'],function(array $slot)use($id,$userInitiated,$target){
+            $r=$this->row($id);
+            if (!$r||$slot['current_request_id']!==$id||$r['status']!=='approval_pending'||$r['outcome']!=='contact_wait') return null;
+            // 'none' also covers unfinished requests from the previous deployment.
+            if (!$userInitiated && (!in_array($r['offer_state'],['none','queued','sent'],true)||(int)$r['retry_at']>$this->now())) return null;
+            $next=$this->now()+self::remindInterval((int)$r['accepted_at'],$this->now());
+            $this->query("UPDATE trh_requests SET retry_at=?,offer_state='sent' WHERE id=?",[$next,$id]);
+            $r['claimed_until']=$next;
+            $r['target']=$target??$r['telegram_user_id'];
+            return $r;
+        });
+        if (!$r) return;
+        try {
+            $result=$this->contactPrompt($r,$r['target'],!$userInitiated);
+            // A temporary join-request chat may have expired. Try the normal private chat once.
+            if (empty($result['ok']) && in_array((int)($result['error_code']??0),[400,403],true)
+                && $r['target']!==$r['telegram_user_id'])
+                $result=$this->contactPrompt($r,$r['telegram_user_id'],!$userInitiated);
+        } catch (\Throwable $e) { $result=['ok'=>false,'error_code'=>0]; }
+        if (!empty($result['ok'])) return;
+        $code=(int)($result['error_code']??0);
+        $this->locked($r['telegram_user_id'],function(array $slot)use($r,$code,$result){
+            $current=$this->row($r['id']);
+            if (!$current||$slot['current_request_id']!==$r['id']||$current['status']!=='approval_pending'
+                ||$current['outcome']!=='contact_wait'||(int)$current['retry_at']!==$r['claimed_until']) return;
+            if (in_array($code,[400,403],true)) {
+                // No automatic sends to an inaccessible chat; /start or the original acceptance button resumes.
+                $this->query("UPDATE trh_requests SET offer_state='awaiting_start',error_code=? WHERE id=?",
+                    ['contact_'.$code,$r['id']]);
+            } elseif ($code===429) {
+                $this->query('UPDATE trh_requests SET retry_at=? WHERE id=?',
+                    [max($r['claimed_until'],$this->now()+max(300,(int)($result['parameters']['retry_after']??0))),$r['id']]);
+            }
+        });
     }
 
     /** Release only this applicant's current consented request; never change notification consent. */
@@ -525,7 +572,7 @@ final class Hub
             $r=$this->row($id);
             if (!$r || $r['status']!=='approval_pending' || $r['outcome']!=='contact_wait'
                 || ($messageDate!==null && $messageDate<(int)$r['accepted_at'])) return null;
-            $this->query("UPDATE trh_requests SET outcome='contact_ready',retry_at=0 WHERE id=?",[$id]);
+            $this->query("UPDATE trh_requests SET outcome='contact_ready',retry_at=0,offer_state='none',error_code=NULL WHERE id=?",[$id]);
             return $id;
         });
         if ($id===null) return false;
@@ -701,11 +748,9 @@ final class Hub
             }
             if (!in_array($r['status'], ['approval_pending', 'decline_pending'], true)) return;
             $approve = $r['status'] === 'approval_pending';
-            $newAdmission=$approve&&in_array($r['outcome'],['contact_wait','contact_ready'],true);
-            // Do not let another contact click bypass Telegram's retry/backoff after the first decision attempt.
-            if ($newAdmission&&$r['outcome']==='contact_wait') {
-                $this->query("UPDATE trh_requests SET outcome='contact_ready' WHERE id=?",[$id]);
-            }
+            // contact_wait is not an approval intent, even after its reminder deadline.
+            if ($approve&&$r['outcome']==='contact_wait') return;
+            $newAdmission=$approve&&$r['outcome']==='contact_ready';
             if ($approve && !$this->query('SELECT request_id FROM trh_consents WHERE request_id=?', [$id])->fetch()) {
                 throw new \RuntimeException('Missing consent');
             }
@@ -742,10 +787,13 @@ final class Hub
     {
         // Deleting old summaries is silent, so it is done at night too.
         $this->counted(fn() => $this->sweepReputationPosts());
-        $rows = $this->query("SELECT id FROM trh_requests WHERE hub_id=? AND ((status='pending' AND (expires_at<=? OR (offer_state='queued' AND offer_due_at<=?))) OR (status IN ('approval_pending','decline_pending') AND retry_at<=?)) ORDER BY created_at LIMIT " . max(1, min(50, $limit)),
+        $rows = $this->query("SELECT id FROM trh_requests WHERE hub_id=? AND ((status='pending' AND (expires_at<=? OR (offer_state='queued' AND offer_due_at<=?))) OR (status IN ('approval_pending','decline_pending') AND (outcome IS NULL OR outcome<>'contact_wait') AND retry_at<=?)) ORDER BY created_at LIMIT " . max(1, min(50, $limit)),
             [$this->config['hub_id'], $this->now(), $this->now(), $this->now()])->fetchAll();
         foreach ($rows as $r) { $this->decision($r['id']); $this->offer($r['id']); }
         if ($this->quietHours()) return;
+        $contacts=$this->query("SELECT id FROM trh_requests WHERE hub_id=? AND status='approval_pending' AND outcome='contact_wait' AND offer_state IN ('none','queued','sent') AND retry_at<=? ORDER BY retry_at LIMIT ".max(1,min(50,$limit)),
+            [$this->config['hub_id'],$this->now()])->fetchAll();
+        foreach($contacts as $r) $this->contactReminder($r['id']);
         // Same rule as remindInterval(): frequent during the first day, daily afterwards.
         $now = $this->now();
         $due = $this->query("SELECT id FROM trh_requests WHERE hub_id=? AND offer_state='sent' AND status='pending' AND expires_at>? AND ((offer_due_at<=? AND event_date>?) OR (offer_due_at<=? AND event_date>?) OR offer_due_at<=?) ORDER BY offer_due_at LIMIT " . max(1, min(50, $limit)),
