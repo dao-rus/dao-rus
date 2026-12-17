@@ -124,7 +124,7 @@ final class Hub
             &&is_int($private['date']??null)&&$private['date']>0&&$private['date']<=$this->now()+60){
             try{
                 if(PortalProfile::activate($this->config,$private['from'])){
-                    $this->bot->call('sendMessage',['chat_id'=>(string)$private['from']['id'],'text'=>'При обращении в Приёмную создан ваш профиль Ядра на основе имени и ника Telegram. Вход: https://daorus.org/auth/profile.php. Это не членство в ДАО и не согласие на оповещения. До первого входа профиль не отображается в каталоге.']);
+                    $this->bot->call('sendMessage',['chat_id'=>(string)$private['from']['id'],'text'=>'При обращении к Хранителю создан ваш профиль Ядра на основе имени и ника Telegram. Вход: https://daorus.org/auth/profile.php. Это не членство в ДАО и не согласие на оповещения. До первого входа профиль не отображается в каталоге.']);
                 }
             }catch(\Throwable $e){error_log('Portal contact registration failed: '.get_class($e));}
         }
@@ -185,13 +185,23 @@ final class Hub
                 $chat = (string)$m['chat']['id'];
                 // A dedicated admission link must not fall through to the hub or Exchange menu.
                 if ($m['text'] === '/start dao') return $this->network->startDao($chat);
+                if ($m['text'] === '/start core') {
+                    $this->bot->call('sendMessage', ['chat_id'=>$chat,'text'=>'Ваш профиль в Ядре ДАО Русь.',
+                        'reply_markup'=>['inline_keyboard'=>[[['text'=>'Открыть профиль','url'=>'https://daorus.org/auth/profile.php']]]]]);
+                    return 'start_core';
+                }
+                // Unknown deep links are navigation, not messages to the reception operator.
+                if (!in_array($m['text'], ['/start','/start hub','/start top'], true)) {
+                    $this->guardianMenu($chat);
+                    return 'start_menu';
+                }
                 $this->network->clearDialog((string)$m['from']['id']);
                 // «Рейтинг хаба» under a summary in the group opens the bot with /start top.
                 if ($m['text'] === '/start top') {
                     $this->network->showTop($chat);
                     if ($this->network->canUse($chat)) return 'start_top';
                 }
-                $this->startReply($chat, $start['id']);
+                $this->startReply($chat, $start['id'], $m['text'] === '/start');
             }
             return 'start';
         }
@@ -226,8 +236,18 @@ final class Hub
                     $menu = $this->network->menuAction((string)$m['from']['id'], $m['text']);
                     if ($menu !== null) return $menu;
                 }
-                $dialog = $this->network->dialogInput($m);
-                if ($dialog !== null) return $dialog;
+                // An unsupported command is not an answer to a profile question.
+                $text = is_string($m['text'] ?? null) ? trim($m['text']) : '';
+                if (!str_starts_with($text, '/') || $text === '/skip') {
+                    $dialog = $this->network->dialogInput($m);
+                    if ($dialog !== null) return $dialog;
+                }
+            }
+            if (is_string($m['text'] ?? null) && str_starts_with(trim($m['text']), '/')
+                && $m['from']['id'] !== $operator) {
+                $this->bot->call('sendMessage',['chat_id'=>(string)$m['from']['id'],
+                    'text'=>'Команда не распознана. Откройте меню: /start.']);
+                return 'unknown_private_command';
             }
             return $this->relay($m);
         }
@@ -372,7 +392,19 @@ final class Hub
      * Answers /start in every state so the applicant is never left without a reply.
      * A still-open request gets the rules again; any other state gets one status line.
      */
-    private function startReply(string $chatId, ?string $id): void
+    private function guardianMenu(string $chatId): void
+    {
+        $this->bot->call('sendMessage',['chat_id'=>$chatId,
+            'text'=>'Хранитель ДАО Русь. Выберите действие. Личная связь, заявка на вступление и оповещения — разные действия.',
+            'reply_markup'=>['inline_keyboard'=>[
+                [['text'=>'Подключить личную связь','url'=>'https://t.me/Daorus_bot?start=connect']],
+                [['text'=>'Вступление в ДАО','url'=>'https://t.me/Daorus_bot?start=dao']],
+                [['text'=>'Настроить оповещения','url'=>'https://t.me/Daorus_bot?start=notifications']],
+                [['text'=>'Мой профиль','url'=>'https://daorus.org/auth/profile.php']]
+            ]]]);
+    }
+
+    private function startReply(string $chatId, ?string $id, bool $showGuardianMenu = false): void
     {
         $r = $id ? $this->row($id) : null;
         if ($r && $r['status']==='approval_pending' && $r['outcome']==='contact_wait') {
@@ -394,6 +426,7 @@ final class Hub
         }
         // Anyone else is invited into the network by accepting the Code; no group needed.
         if ($settled && !($r && $r['status'] === 'decline_pending')) {
+            if ($showGuardianMenu) { $this->guardianMenu($chatId); return; }
             $this->network->welcome($chatId);
             return;
         }
