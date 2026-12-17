@@ -65,7 +65,10 @@ try {
         $articles=rows($db,$base." AND a.kind='article' ORDER BY a.`date` DESC,a.id DESC LIMIT 24");
         $news=rows($db,$base." AND a.kind='news' ORDER BY a.`date` DESC,a.id DESC LIMIT 40");
     }
-    if($kind!=='home'&&!$entry){http_response_code(404);$title='Страница не найдена';$lead='';}
+    if($kind!=='home'&&!$entry){
+        if(is_file(__DIR__.'/404.php')){require __DIR__.'/404.php';exit;}
+        http_response_code(404);$title='Страница не найдена';$lead='';
+    }
 } catch(Throwable $e){http_response_code(503);exit('Портал временно недоступен.');}
 $seo=seo_metadata(seo_origin(),$kind,$slug,$entry,$title,$lead);
 if($kind!=='home'&&!$entry)header('X-Robots-Tag: noindex, nofollow');
