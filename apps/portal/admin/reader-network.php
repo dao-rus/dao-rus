@@ -18,7 +18,7 @@ function rn_save(PDO $db,string $id,array $post): void {
     $visible=$post['catalog_visible']??'0';
     if($explicit&&(!is_string($visible)||!in_array($visible,['0','1'],true)))throw new InvalidArgumentException('Некорректная видимость профиля.');
     $q=$db->prepare('INSERT INTO portal_reader_network(telegram_user_id,public_id,show_avatar,show_contact,catalog_visible,updated_at) VALUES (?,?,?,?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE show_avatar=VALUES(show_avatar),show_contact=VALUES(show_contact),catalog_visible=IF(?,VALUES(catalog_visible),catalog_visible),updated_at=UTC_TIMESTAMP()');
-    $q->execute([$id,bin2hex(random_bytes(16)),...$flags,$explicit?(int)$visible:0,(int)$explicit]);
+    $q->execute([$id,bin2hex(random_bytes(16)),...$flags,$explicit?(int)$visible:1,(int)$explicit]);
 }
 function rn_public_id(mixed $v): bool {return is_string($v)&&preg_match('/^[a-f0-9]{32}$/D',$v)===1;}
 function rn_link(array $params=[]): string {return '/auth/network.php'.($params?'?'.http_build_query($params,'','&',PHP_QUERY_RFC3986):'');}
