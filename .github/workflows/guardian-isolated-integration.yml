@@ -1,0 +1,57 @@
+name: Guardian isolated PHP integration
+on:
+  push:
+    branches: [guardian-entry-a-preflight]
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: isolated-ci-only
+          MYSQL_DATABASE: guardian_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost"
+          --health-interval=10s --health-timeout=5s --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: PHP runtime
+        run: |
+          php -v
+          php -m
+          php -r 'if (!extension_loaded("pdo_mysql") || !extension_loaded("mbstring")) exit(1);'
+      - name: Test-only configuration
+        run: |
+          mkdir -p "$RUNNER_TEMP/guardian-portal"
+          cat > "$RUNNER_TEMP/guardian-portal/config.php" <<'PHP'
+          <?php return ['host'=>'127.0.0.1','database'=>'guardian_test','username'=>'root','password'=>'isolated-ci-only'];
+          PHP
+          cat > apps/teni-rusi-hub/private/config.php <<'PHP'
+          <?php return ['hub_id'=>'test-hub','chat_id'=>'-1001234567890','title'=>'Test','response_seconds'=>0,'database'=>['dsn'=>'mysql:host=127.0.0.1;dbname=guardian_test;charset=utf8mb4','user'=>'root','password'=>'isolated-ci-only']];
+          PHP
+          echo "PORTAL_PRIVATE_DIR=$RUNNER_TEMP/guardian-portal" >> "$GITHUB_ENV"
+      - name: Syntax
+        run: |
+          git diff --name-only d986f4a HEAD | grep '\.php$' | xargs -r -n1 php -l
+      - name: Admission and identity integration
+        run: php apps/teni-rusi-hub/tests/dao-admission-link-test.php --portal-temp
+      - name: Broadcast and refusal
+        if: always()
+        run: php apps/teni-rusi-hub/tests/broadcast-test.php
+      - name: Catalog permissions
+        if: always()
+        run: php apps/portal/tests/reader-network-test.php --db-temp
+      - name: Signal visibility
+        if: always()
+        run: php apps/portal/tests/reader-signals-test.php --db-temp
+      - name: Trust permissions
+        if: always()
+        run: php apps/portal/tests/reader-trust-test.php --db-temp
