@@ -121,8 +121,14 @@ final class Network
     }
 
     /** In the network: accepted the Code here or in the hub group; not cut off; not under a group exclusion. */
-    public function canUse(string $user): bool
+    private function linkDeclined(string $user): bool
     {
+        return $this->query('SELECT guardian_link_status FROM trh_people WHERE hub_id=? AND telegram_user_id=?',[$this->hub(),$user])->fetchColumn()==='declined';
+    }
+
+    public function canUse(string $user, bool $admission=false): bool
+    {
+        if (!$admission && $this->linkDeclined($user)) return false;
         $member = $this->community->isMember($user);
         if (!$member && $this->net($user) === null) return false;
         if (!$member && $this->community->excludedAt($user) !== null) return false;
@@ -199,7 +205,7 @@ final class Network
         }
         $dialog=$this->query('SELECT state,updated_at FROM trh_dialogs WHERE hub_id=? AND telegram_user_id=?',[$this->hub(),$chat])->fetch();
         if ($dialog && str_starts_with($dialog['state'],'intro:')
-            && (int)$dialog['updated_at']+self::DIALOG_TTL >= $this->now() && $this->canUse($chat)) {
+            && (int)$dialog['updated_at']+self::DIALOG_TTL >= $this->now() && $this->canUse($chat,true)) {
             $this->setDialog($chat,'intro:dao');
             $this->introPrompt($chat);
             return 'start_dao_story';
@@ -354,6 +360,7 @@ final class Network
 
     public function welcome(string $chat): void
     {
+        if ($this->linkDeclined($chat)) { $this->send($chat,'Ваш отказ от сети сохранён. Чтобы вернуться, выберите /network.'); return; }
         if ($this->community->excludedAt($chat) !== null || $this->level($chat) === 'disconnected') {
             $this->send($chat, 'Сеть ДАО для вас сейчас недоступна. Если считаете это ошибкой, выберите /contact, чтобы написать организаторам.');
             return;
@@ -824,7 +831,7 @@ final class Network
         $d = $this->query('SELECT state,updated_at FROM trh_dialogs WHERE hub_id=? AND telegram_user_id=?', [$this->hub(), $user])->fetch();
         if (!$d) return null;
         $text = is_string($m['text'] ?? null) ? trim($m['text']) : null;
-        if ((!str_starts_with($d['state'],'intro:')&&(int)$d['updated_at'] + self::DIALOG_TTL < $this->now()) || !$this->canUse($user)) { $this->clearDialog($user); return null; }
+        if ((!str_starts_with($d['state'],'intro:')&&(int)$d['updated_at'] + self::DIALOG_TTL < $this->now()) || !$this->canUse($user,str_starts_with($d['state'],'intro:'))) { $this->clearDialog($user); return null; }
         if ($text === '/skip') {
             if(str_starts_with($d['state'],'intro:')){
                 $this->query("DELETE FROM trh_admission_profiles WHERE hub_id=? AND telegram_user_id=? AND state='pending'",[$this->hub(),$user]);
@@ -1137,7 +1144,7 @@ final class Network
     private function show(string $user, string $linkId, callable $answer): string
     {
         $l = $this->link($linkId);
-        if (!$l || $l['to_id'] !== $user || $l['status'] !== 'offered') { $answer('Уже неактуально'); return 'link_stale'; }
+        if (!$l || $l['to_id'] !== $user || $l['status'] !== 'offered' || !$this->canUse($l['from_id']) || !$this->canUse($l['to_id'])) { $answer('Уже неактуально'); return 'link_stale'; }
         $e = $this->query('SELECT * FROM trh_signals WHERE id=?', [$l['entry_id']])->fetch();
         $this->query("UPDATE trh_links SET status='shown',decided_at=? WHERE id=?", [$this->now(), $linkId]);
         $answer('Предложено');
@@ -1156,7 +1163,7 @@ final class Network
         if (!$yes) {
             $this->query("UPDATE trh_links SET status='declined',decided_at=? WHERE id=?", [$this->now(), $linkId]);
             $answer('Хорошо');
-            if ($l['status'] === 'requested') $this->send($l['from_id'], 'Человек пока не готов к знакомству. Это нормально — попробуйте другие записи.');
+            if ($l['status'] === 'requested' && !$this->linkDeclined($l['from_id'])) $this->send($l['from_id'], 'Человек пока не готов к знакомству. Это нормально — попробуйте другие записи.');
             return 'declined';
         }
         if ($l['status'] === 'offered') return $this->show($user, $linkId, $answer);
@@ -1193,6 +1200,7 @@ final class Network
             [$this->hub(), $this->now(), $this->now() + self::WARN_BEFORE])->fetchAll();
         foreach ($ending as $s) {
             $this->query('UPDATE trh_signals SET warned_at=? WHERE id=?', [$this->now(), $s['id']]);
+            if ($this->linkDeclined($s['telegram_user_id'])) continue;
             $this->send($s['telegram_user_id'], $this->community->addressedTo($s['telegram_user_id'],'Ваша запись погаснет ' . Community::date((int)$s['expires_at']) . ":\n" . self::line($s) . "\n\nПродлить?"),
                 self::buttons([[self::b('Продлить', 'trh:n:ren:' . $s['id']), self::b('Снять', 'trh:n:del:' . $s['id'])]]));
         }
@@ -1202,6 +1210,7 @@ final class Network
             foreach ([['asked_from', $l['from_id'], $l['to_id']], ['asked_to', $l['to_id'], $l['from_id']]] as [$col, $who, $other]) {
                 if ((int)$l[$col] !== 0) continue;
                 $this->query("UPDATE trh_links SET $col=1 WHERE id=?", [$l['id']]);
+                if ($this->linkDeclined($who)) continue;
                 $p = $this->community->person($other);
                 $this->send($who, $this->community->addressedTo($who,'Неделю назад вы познакомились с ' . trim(($p['first_name'] ?? 'собеседником') . ' ' . ($p['last_name'] ?? '')) .
                     ". Как прошло общение?\n\nОтзыв касается только поведения в общении, не взглядов человека."),
@@ -1234,7 +1243,7 @@ final class Network
         $this->setDialog($user, 'note:' . $id);
         $this->send($user, 'Опишите в паре слов, что случилось. Это увидит сам человек — без вашего имени. Или напишите /skip.');
         if ($before !== 'questioned' && $this->level($target) === 'questioned') {
-            $this->send($target, 'Несколько участников сообщили о нарушении Кодекса в общении с вами. Пока вы скрыты из поиска; решение примут организаторы. Отзывы — кнопка «О себе». Ответить можно, написав сюда.');
+            $this->send($target, 'Несколько участников сообщили о нарушении Кодекса в общении с вами. Пока вы скрыты из поиска; решение примут организаторы. Отзывы — кнопка «О себе». Ответить можно через /contact.');
             $points = $this->query("SELECT code_point FROM trh_reviews WHERE hub_id=? AND to_id=? AND verdict='violation' AND created_at>=?",
                 [$this->hub(), $target, $this->now() - self::REVIEW_WINDOW])->fetchAll(PDO::FETCH_COLUMN);
             $this->community->notifyOperator(Community::displayName($this->community->person($target)) .
@@ -1253,7 +1262,7 @@ final class Network
         $this->ensureNet($target);
         if ($disconnect) {
             $this->query("UPDATE trh_net SET status='disconnected' WHERE hub_id=? AND telegram_user_id=?", [$this->hub(), $target]);
-            $this->send($target, 'Решением организаторов вы отключены от сети ДАО. Оспорить решение можно, написав сюда — сообщение придёт организаторам.');
+            $this->send($target, 'Решением организаторов вы отключены от сети ДАО. Оспорить решение можно через /contact.');
         } else {
             $this->query("UPDATE trh_net SET status='active',cleared_at=? WHERE hub_id=? AND telegram_user_id=?", [$this->now(), $this->hub(), $target]);
             $this->send($target, 'Организаторы рассмотрели жалобы и оставили вас в сети. Вы снова видны в поиске.');
