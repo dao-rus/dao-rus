@@ -176,6 +176,12 @@ final class Network
         $this->query('INSERT INTO trh_dialogs(hub_id,telegram_user_id,state,updated_at) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE state=VALUES(state),updated_at=VALUES(updated_at)',
             [$this->hub(), $user, $state, $this->now()]);
     }
+    public function hasAdmissionDialog(string $user): bool
+    {
+        $state=$this->query('SELECT state FROM trh_dialogs WHERE hub_id=? AND telegram_user_id=?',[$this->hub(),$user])->fetchColumn();
+        return is_string($state)&&str_starts_with($state,'intro:');
+    }
+
     public function clearDialog(string $user): void
     {
         $this->query('DELETE FROM trh_dialogs WHERE hub_id=? AND telegram_user_id=?', [$this->hub(), $user]);
@@ -218,11 +224,11 @@ final class Network
             return 'start_dao_unknown';
         }
         if ($membership==='none'||$this->entrance()===null) {
-            $this->send($chat,'Приёмная ДАО сейчас недоступна. Напишите сюда, если хотите связаться с организаторами.');
+            $this->send($chat,'Приёмная ДАО сейчас недоступна. Для связи с организаторами выберите /contact.');
             return 'start_dao_unavailable';
         }
         if ($this->community->excludedAt($chat)!==null||$this->level($chat)==='disconnected') {
-            $this->send($chat,'Сеть ДАО для вас сейчас недоступна. Если считаете это ошибкой, напишите сюда — сообщение придёт организаторам.');
+            $this->send($chat,'Сеть ДАО для вас сейчас недоступна. Если считаете это ошибкой, выберите /contact, чтобы написать организаторам.');
             return 'start_dao_denied';
         }
         $posted=$this->net($chat)['dao_intro_posted_at']??null;
@@ -234,7 +240,7 @@ final class Network
             if($joined!==false && $joined!==null && (int)$joined>=(int)$posted) {
                 $this->query('UPDATE trh_net SET dao_intro_posted_at=NULL WHERE hub_id=? AND telegram_user_id=?',[$this->hub(),$chat]);
             } else {
-                $this->send($chat,'Ваш рассказ уже передан участникам ДАО '.Community::date((int)$posted).'. Вы пока не в ДАО. Если хотите уточнить решение или подать новую заявку, ответьте на это сообщение — оно придёт организаторам.');
+                $this->send($chat,'Ваш рассказ уже передан участникам ДАО '.Community::date((int)$posted).'. Вы пока не в ДАО. Если хотите уточнить решение или подать новую заявку, выберите /contact, чтобы написать организаторам.');
                 return 'start_dao_submitted';
             }
         }
@@ -349,7 +355,7 @@ final class Network
     public function welcome(string $chat): void
     {
         if ($this->community->excludedAt($chat) !== null || $this->level($chat) === 'disconnected') {
-            $this->send($chat, 'Сеть ДАО для вас сейчас недоступна. Если считаете это ошибкой, напишите сюда — сообщение придёт организаторам.');
+            $this->send($chat, 'Сеть ДАО для вас сейчас недоступна. Если считаете это ошибкой, выберите /contact, чтобы написать организаторам.');
             return;
         }
         if ($this->syncDao($chat)) { $this->menu($chat); return; }
