@@ -6,7 +6,7 @@ use TeniRusi\Hub;
 use TeniRusi\Bot;
 $db=\TeniRusi\database(\TeniRusi\configuration());
 $schema=file_get_contents(__DIR__.'/../private/schema.sql');
-foreach(['trh_requests','trh_consents','trh_slots','trh_memberships','trh_people','trh_exclusions','trh_net','trh_reviews','trh_dialogs','trh_roster_membership','trh_broadcast_subscriptions','trh_admission_profiles'] as $table){
+foreach(['trh_requests','trh_consents','trh_slots','trh_memberships','trh_people','trh_exclusions','trh_net','trh_reviews','trh_dialogs','trh_roster_membership','trh_broadcast_subscriptions','trh_admission_profiles','trh_relays'] as $table){
     if(!preg_match('/CREATE TABLE (?:IF NOT EXISTS )?'.preg_quote($table,'/').' \((.*?)\) ENGINE=InnoDB[^;]*;/s',$schema,$m))throw new RuntimeException('Missing schema: '.$table);
     $sql=preg_replace('/,\s*FOREIGN KEY[^\n]*/','',$m[1]);
     $db->exec('CREATE TEMPORARY TABLE '.$table.' ('.$sql.') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
@@ -62,6 +62,17 @@ eq($last()['reply_markup']['inline_keyboard'][1][0]['url'],'https://t.me/Daorus_
 eq($msg(9901,'/start core'),'start_core');
 eq($last()['reply_markup']['inline_keyboard'][0][0]['url'],'https://daorus.org/auth/profile.php');
 eq($msg(9901,'/unknown_private_command'),'unknown_private_command');
+$bot->calls=[];
+eq($msg(9901,'Личное сообщение'),'private_message_not_relayed');
+eq(count(array_filter($bot->calls,static fn($r)=>$r[0]==='sendMessage'&&($r[1]['chat_id']??null)===999)),0);
+eq($msg(9901,'/contact'),'contact_prompt');
+$prompt=$last()['text'];
+eq($last()['reply_markup']['force_reply'],true);
+eq($hub->receive(['update_id'=>++$event,'message'=>['message_id'=>$event,'date'=>$now,
+    'chat'=>['id'=>9901,'type'=>'private'],'from'=>['id'=>9901,'is_bot'=>false,'first_name'=>'Test'],
+    'text'=>'Передать организаторам','reply_to_message'=>['chat'=>['id'=>9901,'type'=>'private'],
+    'from'=>['is_bot'=>true],'text'=>$prompt]]]),'relayed');
+eq($number("SELECT COUNT(*) FROM trh_relays WHERE sender_chat_id='9901'"),1);
 eq($number("SELECT COUNT(*) FROM trh_net WHERE telegram_user_id='9901'"),0);
 eq($number("SELECT COUNT(*) FROM trh_broadcast_subscriptions WHERE telegram_user_id='9901'"),0);
 if($portal){
