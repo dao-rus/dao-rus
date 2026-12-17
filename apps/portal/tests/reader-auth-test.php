@@ -27,7 +27,7 @@ rejects(fn()=>reader_claims(\Firebase\JWT\JWT::encode($claims,str_repeat('x',32)
 $parts=explode('.',$sign($claims));$parts[1]=reader_b64(json_encode(array_replace($claims,['id'=>42])));rejects(fn()=>reader_claims(implode('.',$parts),$j));
 if(in_array('--db-temp',$argv??[],true)){
     $db=db();
-    $db->exec('CREATE TEMPORARY TABLE portal_readers (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,oidc_subject VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin UNIQUE,display_name VARCHAR(255),username VARCHAR(64),created_at DATETIME,last_login_at DATETIME) ENGINE=InnoDB');
+    $db->exec('CREATE TEMPORARY TABLE portal_readers (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,oidc_subject VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin UNIQUE,display_name VARCHAR(255),username VARCHAR(64),created_at DATETIME,last_login_at DATETIME,bot_contact_at DATETIME NULL) ENGINE=InnoDB');
     $schema=file_get_contents(__DIR__.'/../reader-network-schema.sql');
     $schema=str_replace('CREATE TABLE IF NOT EXISTS','CREATE TEMPORARY TABLE',$schema);
     $schema=preg_replace('/,\\s*FOREIGN KEY \\(telegram_user_id\\) REFERENCES portal_readers\\(telegram_user_id\\) ON DELETE CASCADE/','',$schema);
