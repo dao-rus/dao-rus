@@ -54,6 +54,20 @@ $accept=static function(int $id,string $type='private')use($hub,&$event):string{
 };
 $last=static fn()=>end($bot->calls)[1];
 $number=static fn(string $sql)=>(int)$db->query($sql)->fetchColumn();
+// Guardian navigation is separate from application, notifications and relay.
+eq($msg(9901,'/start'),'start');
+eq($last()['reply_markup']['inline_keyboard'][0][0]['url'],'https://t.me/Daorus_bot?start=connect');
+eq($msg(9901,'/start unknown'),'start_menu');
+eq($last()['reply_markup']['inline_keyboard'][1][0]['url'],'https://t.me/Daorus_bot?start=dao');
+eq($msg(9901,'/start core'),'start_core');
+eq($last()['reply_markup']['inline_keyboard'][0][0]['url'],'https://daorus.org/auth/profile.php');
+eq($msg(9901,'/unknown_private_command'),'unknown_private_command');
+eq($number("SELECT COUNT(*) FROM trh_net WHERE telegram_user_id='9901'"),0);
+eq($number("SELECT COUNT(*) FROM trh_broadcast_subscriptions WHERE telegram_user_id='9901'"),0);
+if($portal){
+    eq($portal->query("SELECT COUNT(*) FROM portal_readers WHERE telegram_user_id='9901'")->fetchColumn()+0,1);
+    eq($portal->query("SELECT COUNT(*) FROM portal_reader_network WHERE telegram_user_id='9901'")->fetchColumn()+0,0);
+}
 $bot->membership[101]='member';
 eq($msg(101,'/start dao'),'start_dao_member');eq($last()['text'],'Вы уже состоите в ДАО Русь.');
 $bot->membership[102]='unknown';
