@@ -185,6 +185,7 @@ final class Hub
                 $chat = (string)$m['chat']['id'];
                 // A dedicated admission link must not fall through to the hub or Exchange menu.
                 if ($m['text'] === '/start dao') return $this->network->startDao($chat);
+                if ($m['text'] === '/start city') return $this->network->startCity($chat,(int)($m['message_id']??0));
                 if($m['text']==='/start'&&$this->network->resumeHubIntro($chat))return 'start';
                 $this->network->clearDialog((string)$m['from']['id']);
                 // «Рейтинг хаба» under a summary in the group opens the bot with /start top.

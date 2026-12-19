@@ -37,8 +37,10 @@ final class PortalProfile
         }
         return $known;
     }
-    public static function answer(array $config,string $id,string $field,mixed $value,bool $application=true): void
+    public static function answer(array $config,string $id,string $field,mixed $value,bool $application=true): bool
     {
-        $db=self::db($config);if($db)\reader_bot_answer($db,$id,$field,$value,$application);
+        $db=self::db($config);if(!$db)return false;
+        \reader_bot_answer($db,$id,$field,$value,$application);
+        return true;
     }
 }

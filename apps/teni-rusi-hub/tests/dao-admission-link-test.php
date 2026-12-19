@@ -55,6 +55,36 @@ $accept=static function(int $id,string $type='private')use($hub,&$event):string{
 };
 $last=static fn()=>end($bot->calls)[1];
 $number=static fn(string $sql)=>(int)$db->query($sql)->fetchColumn();
+// The city deep link works without hub/DAO consent, and updates the same website profile.
+if($portal){
+    reader_register($portal,['id'=>'301','subject'=>'verified-301','name'=>'Test','username'=>'test_user']);
+    eq($msg(301,'/start city'),'start_city');
+    eq($msg(301,str_repeat('а',201)),'profile_city_invalid');
+    eq($msg(301,'  Нижний   Новгород  '),'profile_city_saved');
+    eq(rp_load($portal,'301')['residence_name'],'Нижний Новгород');
+    $cityPublic=rn_settings($portal,'301')['public_id'];
+    eq(rn_person($portal,$cityPublic)['city'],'Нижний Новгород');
+    eq(rn_list($portal,['city'=>'нижний новгород'])[0]['public_id'],$cityPublic);
+    eq($msg(301,'/start city'),'start_city');
+    eq($msg(301,'/skip'),'profile_city_skipped');
+    eq(rp_load($portal,'301')['residence_name'],'Нижний Новгород');
+    eq($msg(301,'/start city'),'start_city');
+    eq($msg(301,'Ярославль'),'profile_city_saved');
+    eq(rn_person($portal,$cityPublic)['city'],'Ярославль');
+    eq(count(rn_list($portal,['city'=>'нижний новгород'])),0);
+    eq($portal->query("SELECT oidc_subject FROM portal_readers WHERE telegram_user_id='301'")->fetchColumn(),'verified-301');
+    eq($portal->query("SELECT dao_application_state FROM portal_readers WHERE telegram_user_id='301'")->fetchColumn(),'contact');
+    eq($msg(302,'/start city'),'start_city');
+    eq($msg(302,'Ярославль'),'profile_city_saved');
+    eq(rp_load($portal,'302')['residence_name'],'Ярославль');
+    eq($portal->query("SELECT last_login_at FROM portal_readers WHERE telegram_user_id='302'")->fetchColumn(),null);
+    eq((int)rn_groups($portal,true)[0]['total'],2);
+    eq($number("SELECT COUNT(*) FROM trh_net"),0);
+    eq($number("SELECT COUNT(*) FROM trh_broadcast_subscriptions"),0);
+    eq($number("SELECT COUNT(*) FROM trh_admission_profiles"),0);
+    // Keep earlier admission assertions independent of these fixture profiles.
+    eq(count(rn_list($portal,['city'=>'ярославль'])),2);
+}
 $bot->membership[101]='member';
 eq($msg(101,'/start dao'),'start_dao_member');eq($last()['text'],'Вы уже состоите в ДАО Русь.');
 $bot->membership[102]='unknown';
@@ -81,8 +111,9 @@ if($portal){
     $public=rn_settings($portal,'103')['public_id'];eq(rn_public_id($public),true);
     eq(rn_list($portal,['city'=>'тула'])[0]['public_id'],$public);
     eq(rn_person($portal,$public)['city'],'Тула');
-    eq((int)rn_groups($portal,true)[0]['total'],1);
-    eq(rn_person($portal,$public)['username'],null);
+    $tula=array_values(array_filter(rn_groups($portal,true),static fn($g)=>$g['label']==='Тула'));
+    eq((int)$tula[0]['total'],1);
+    eq(rn_person($portal,$public)['username'],'test_user');
 }
 eq($msg(103,'300'),'intro_profile_invalid');
 eq($msg(103,'34'),'intro_profile_question');

@@ -183,6 +183,50 @@ final class Network
 
     // ---- Entry points from /start -------------------------------------------------------
 
+    /** Personal profile city, independent of admission and Exchange membership. */
+    public function startCity(string $user,int $messageId): string
+    {
+        $this->setDialog($user,'profile:city:'.$messageId);
+        $this->send($user,"В каком городе вы живёте? Город будет виден вошедшим на сайт и определит вашу соту. Отмена — /skip.",['reply_markup'=>['remove_keyboard'=>true]]);
+        return 'start_city';
+    }
+
+    private function profileCityInput(string $user,?string $text,int $messageId): string
+    {
+        $lock='trh:admission:'.substr(hash('sha256',$this->hub().':'.$user),0,40);
+        if((int)$this->query('SELECT GET_LOCK(?,5)',[$lock])->fetchColumn()!==1)return 'profile_city_busy';
+        try{
+            $d=$this->query('SELECT state,updated_at FROM trh_dialogs WHERE hub_id=? AND telegram_user_id=?',[$this->hub(),$user])->fetch();
+            if(!$d||!preg_match('/^profile:city:(\d+)$/D',$d['state'],$m))return 'profile_city_stale';
+            if($messageId<=(int)$m[1])return 'profile_city_duplicate';
+            if((int)$d['updated_at']+self::DIALOG_TTL<$this->now()){
+                $this->clearDialog($user);
+                $this->send($user,'Откройте ссылку указания города ещё раз.');
+                return 'profile_city_expired';
+            }
+            if($text==='/skip')$value=null;
+            elseif($text===null||$text===''||str_starts_with($text,'/')){
+                $this->send($user,'Напишите название города или /skip.');
+                return 'profile_city_invalid';
+            }else{
+                try{$value=AdmissionProfile::answer('residence_name',$text);}
+                catch(\InvalidArgumentException $e){$this->send($user,$e->getMessage());return 'profile_city_invalid';}
+            }
+            if($value!==null){
+                try{
+                    if(!PortalProfile::answer($this->config,$user,'residence_name',$value,false))throw new \RuntimeException('Profile database unavailable');
+                }catch(\Throwable $e){
+                    error_log('Profile city save failed: '.get_class($e));
+                    $this->send($user,'Не удалось сохранить город. Повторите позже или /skip.');
+                    return 'profile_city_save_failed';
+                }
+            }
+            $this->clearDialog($user);
+            $this->send($user,$value===null?'Хорошо.':'Город сохранён: '.$value.'. Ваш профиль: https://daorus.org/auth/profile.php');
+            return $value===null?'profile_city_skipped':'profile_city_saved';
+        }finally{$this->query('SELECT RELEASE_LOCK(?)',[$lock]);}
+    }
+
     /** Dedicated DAO admission, independent of the hub request or Exchange membership. */
     public function startDao(string $chat): string
     {
@@ -431,6 +475,7 @@ final class Network
     public function menuAction(string $user, string $text): ?string
     {
         $state=$this->query('SELECT state FROM trh_dialogs WHERE hub_id=? AND telegram_user_id=?',[$this->hub(),$user])->fetchColumn();
+        if(is_string($state)&&str_starts_with($state,'profile:city:'))return null;
         if(is_string($state)&&str_starts_with($state,'intro:')&&!str_starts_with($text,'/'))return null;
         $action = self::MENU[trim($text)] ?? null;
         if ($action === null) return null;
@@ -858,6 +903,7 @@ final class Network
         $d = $this->query('SELECT state,updated_at FROM trh_dialogs WHERE hub_id=? AND telegram_user_id=?', [$this->hub(), $user])->fetch();
         if (!$d) return null;
         $text = is_string($m['text'] ?? null) ? trim($m['text']) : null;
+        if(str_starts_with($d['state'],'profile:city:'))return $this->profileCityInput($user,$text,(int)($m['message_id']??0));
         if ((!str_starts_with($d['state'],'intro:')&&(int)$d['updated_at'] + self::DIALOG_TTL < $this->now()) || !$this->canUse($user)) { $this->clearDialog($user); return null; }
         if ($text === '/skip') {
             if(str_starts_with($d['state'],'intro:hub:')){
