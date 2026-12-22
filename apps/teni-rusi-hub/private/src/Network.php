@@ -235,17 +235,31 @@ final class Network
             $this->introPrompt($chat);
             return 'start_dao_review';
         }
-        $dialog=$this->query('SELECT state,updated_at FROM trh_dialogs WHERE hub_id=? AND telegram_user_id=?',[$this->hub(),$chat])->fetch();
-        if ($dialog && str_starts_with($dialog['state'],'intro:')
-            && (int)$dialog['updated_at']+self::DIALOG_TTL >= $this->now() && $this->canUse($chat)) {
-            $this->setDialog($chat,'intro:dao');
-            $this->introPrompt($chat);
-            return 'start_dao_story';
-        }
+
         $this->clearDialog($chat);
         $this->send($chat,$this->community->addressedTo($chat,"Вы в Приёмной ДАО Русь. Чтобы подать заявку на вступление в закрытый чат-форум ДАО, ознакомьтесь с Кодексом:\n".Hub::CODE."\n\n".Broadcast::ADMISSION_NOTICE."\n\nПосле принятия правил мы попросим вас рассказать о себе участникам ДАО. Решение о вступлении принимают люди, а не бот."),
             self::buttons([[self::b('Вступить в ДАО','trh:n:join:dao'),self::b('Не сейчас','trh:n:dao:later'),self::b('Не вступать','trh:n:dao:decline')]]));
         return 'start_dao';
+    }
+
+    public function resumeDao(string $user): bool
+    {
+        if(!$this->pendingAdmissionProfile($user))return false;
+        $this->startDao($user);
+        return true;
+    }
+
+    public function canRelayDirectly(string $user): bool
+    {
+        return $this->entrance()===null||$this->daoStatus($user)==='in'||($this->net($user)['dao_intro_posted_at']??null)!==null;
+    }
+
+    public function profileDialogInput(array $m): ?string
+    {
+        $user=(string)$m['from']['id'];
+        $state=$this->query('SELECT state FROM trh_dialogs WHERE hub_id=? AND telegram_user_id=?',[$this->hub(),$user])->fetchColumn();
+        if(!is_string($state)||(!str_starts_with($state,'intro:')&&!str_starts_with($state,'profile:city:')))return null;
+        return $this->dialogInput($m);
     }
 
     /** Return a status instead of restarting a submitted application or guessing membership. */
@@ -359,7 +373,7 @@ final class Network
             catch(\InvalidArgumentException $e){$this->send($user,$e->getMessage().' Или «—».');return 'intro_profile_invalid';}
             try{
                 // Skipping a question must never erase a previously saved field.
-                if($value!==null)PortalProfile::answer($this->config,$user,$next,$value);
+                if($value!==null&&!PortalProfile::answer($this->config,$user,$next,$value))throw new \RuntimeException('Profile database unavailable');
             }catch(\Throwable $e){
                 error_log('Portal admission answer failed: '.get_class($e));
                 $this->send($user,'Не удалось сохранить ответ в профиле. Пожалуйста, повторите этот ответ позже.');
@@ -381,6 +395,9 @@ final class Network
             ||(string)($cb['message']['chat']['id']??'')!==$user||($cb['from']['is_bot']??false)){
             $answer('Недоступно');return 'net_denied';
         }
+        $lock='trh:admission:'.substr(hash('sha256',$this->hub().':'.$user),0,40);
+        if((int)$this->query('SELECT GET_LOCK(?,5)',[$lock])->fetchColumn()!==1){$answer('Повторите позже');return 'intro_profile_busy';}
+        try{
         $draft=$this->pendingAdmissionProfile($user);
         if(!$draft||$draft['id']!==$id){$answer('Анкета уже обработана или недоступна.');return 'intro_profile_stale';}
         $data=json_decode($draft['data_json'],true,512,JSON_THROW_ON_ERROR);
@@ -388,16 +405,34 @@ final class Network
             $answer('Анкета обновлена');$this->introPrompt($user);return 'intro_profile_question';
         }
         if($choice==='s'&&($result=$this->daoAdmissionGate($user))!==null){$answer('Приёмная ДАО');return $result;}
-        // Profile answers already exist in the canonical portal. Do not enqueue a second import.
+        if($choice==='s'){
+            try{$known=PortalProfile::known($this->config,$user,true);}
+            catch(\Throwable $e){$answer('Профиль недоступен');$this->send($user,'Не удалось проверить сохранение анкеты. Повторите отправку позже.');return 'intro_profile_save_failed';}
+            $changed=false;
+            foreach(array_keys(AdmissionProfile::QUESTIONS) as $field){
+                if(isset($data[$field])&&(!isset($known[$field])||(string)$known[$field]!==(string)$data[$field])){
+                    if(isset($known[$field]))$data[$field]=$known[$field];else unset($data[$field]);
+                    $changed=true;
+                }
+            }
+            if($changed){
+                $draft['data_json']=json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+                $this->query("UPDATE trh_admission_profiles SET data_json=?,story=? WHERE id=? AND state='pending'",[$draft['data_json'],AdmissionProfile::preview($data),$id]);
+                $answer('Профиль обновился');$this->resumeAdmissionProfile($user,$draft);return 'intro_profile_review';
+            }
+            $answer('Отправляю анкету');
+            $result=$this->postStory($user,AdmissionProfile::preview($data));
+            if($result!=='intro_posted'){$this->resumeAdmissionProfile($user,$draft);return $result;}
+            $this->query("DELETE FROM trh_admission_profiles WHERE id=? AND hub_id=? AND telegram_user_id=? AND state='pending'",[$id,$this->hub(),$user]);
+            $this->clearDialog($user);$this->portalState($user,'submitted');return $result;
+        }
         $q=$this->query("DELETE FROM trh_admission_profiles WHERE id=? AND hub_id=? AND telegram_user_id=? AND state='pending'",[$id,$this->hub(),$user]);
         if($q->rowCount()!==1){$answer('Анкета уже обработана.');return 'intro_profile_stale';}
         $this->clearDialog($user);
         if($choice==='e'){$answer('Заполните анкету заново');$this->introPrompt($user,true);return 'intro_profile_edit';}
         if($choice==='x'){$this->portalState($user,'declined');$answer('Отменено');$this->send($user,'Заявка отменена. Профиль и уже сохранённые ответы остаются. Анкета не отправлена.');return 'intro_profile_cancel';}
-        $answer('Отправляю анкету');
-        $result=$this->postStory($user,AdmissionProfile::preview($data));
-        if($result==='intro_posted')$this->portalState($user,'submitted');
-        return $result;
+        return 'ignored';
+        }finally{$this->query('SELECT RELEASE_LOCK(?)',[$lock]);}
     }
 
     public function welcome(string $chat): void
@@ -407,6 +442,7 @@ final class Network
             return;
         }
         if ($this->syncDao($chat)) { $this->menu($chat); return; }
+        if($this->entrance()!==null){$this->startDao($chat);return;}
         $this->send($chat, $this->community->addressedTo($chat,"Приёмная ДАО Русь. Кодекс:\n" . Hub::CODE . "\n\n" . Broadcast::ADMISSION_NOTICE),
             self::buttons([[self::b('Вступить в ДАО', 'trh:n:join2'), self::b('Не сейчас', 'trh:n:later')]]));
     }
@@ -653,10 +689,7 @@ final class Network
         if (empty($sent['ok'])) {
             $why = is_string($sent['description'] ?? null) ? mb_substr($sent['description'], 0, 200) : 'нет описания от Telegram';
             error_log('entrance post failed: ' . $why);
-            // The story is not lost: the operator gets it with the reason, so he can post it or fix the setup.
-            $operator = $this->config['operator_chat_id'] ?? null;
-            if (Hub::userId($operator)) $this->send((string)$operator, "Рассказ не опубликован в ветке «Приёмная»: $why\n\n" . mb_substr($text, 0, 3500));
-            $this->send($user, 'Не получилось передать рассказ участникам. Он не потерян: его получили организаторы и передадут.');
+            $this->send($user,'Не удалось отправить анкету в Приёмную. Она сохранена. Повторите отправку позже.');
             return 'intro_post_failed';
         }
         // Store only the time of confirmed forum delivery, not the story or a fabricated decision.
@@ -754,6 +787,7 @@ final class Network
             $this->welcome($user);
             return 'net_terms_updated';
         }
+        if($data==='trh:n:join2'&&$this->entrance()!==null)$data='trh:n:join:dao';
         if ($data === 'trh:n:join:dao') {
             if ($cb===null||($cb['message']['chat']['type']??null)!=='private'
                 ||(string)($cb['message']['chat']['id']??'')!==$user||($cb['from']['is_bot']??false)) {
@@ -776,17 +810,7 @@ final class Network
             if ($this->community->excludedAt($user) !== null && !$this->community->isMember($user)) { $answer('Недоступно'); return 'net_denied'; }
             $this->ensureNet($user);
             Broadcast::admissionConsent($this->db,$user,$this->now(),$updateId);
-            // The DAO is its chat, and the bot cannot let anyone into it. A newcomer introduces himself to the
-            // people there (topic «Приёмная»); they decide and send him the invitation. No «welcome», no menu yet.
-            if ($this->entrance() !== null && $this->daoStatus($user) !== 'in') {
-                if($draft=$this->pendingAdmissionProfile($user)){
-                    $answer('Продолжим анкету');$this->introPrompt($user);return 'intro_profile_review';
-                }
-                $answer('Расскажите о себе');
-                $this->setDialog($user, 'intro:story');
-                $this->introPrompt($user);
-                return 'net_joined';
-            }
+
             $answer('Добро пожаловать');
             $this->greeting($user);
             return 'net_joined';
@@ -915,7 +939,10 @@ final class Network
             }
             $this->clearDialog($user); $this->send($user, 'Хорошо.'); return 'dialog_skipped';
         }
-        if ($text !== null && str_starts_with($text, '/')) { $this->clearDialog($user); return null; }
+        if ($text !== null && str_starts_with($text, '/')) {
+            if(str_starts_with($d['state'],'intro:')){$this->send($user,'Ответьте на вопрос или /skip для отмены.');return 'intro_command';}
+            $this->clearDialog($user); return null;
+        }
         $state = (string)$d['state'];
         if ($text === null || $text === '') { $this->send($user, 'Пожалуйста, напишите текстом.'); return 'text_required'; }
         if (str_starts_with($state,'intro:hub:'))return $this->hubIntroAnswer($user,$text,(int)$m['message_id']);

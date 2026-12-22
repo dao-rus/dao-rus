@@ -6,7 +6,7 @@ use TeniRusi\Hub;
 use TeniRusi\Bot;
 $db=\TeniRusi\database(\TeniRusi\configuration());
 $schema=file_get_contents(__DIR__.'/../private/schema.sql');
-foreach(['trh_requests','trh_consents','trh_slots','trh_memberships','trh_people','trh_exclusions','trh_net','trh_reviews','trh_dialogs','trh_roster_membership','trh_broadcast_subscriptions','trh_admission_profiles'] as $table){
+foreach(['trh_relays','trh_requests','trh_consents','trh_slots','trh_memberships','trh_people','trh_exclusions','trh_net','trh_reviews','trh_dialogs','trh_roster_membership','trh_broadcast_subscriptions','trh_admission_profiles'] as $table){
     if(!preg_match('/CREATE TABLE (?:IF NOT EXISTS )?'.preg_quote($table,'/').' \((.*?)\) ENGINE=InnoDB[^;]*;/s',$schema,$m))throw new RuntimeException('Missing schema: '.$table);
     $sql=preg_replace('/,\s*FOREIGN KEY[^\n]*/','',$m[1]);
     $db->exec('CREATE TEMPORARY TABLE '.$table.' ('.$sql.') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
@@ -15,6 +15,8 @@ final class DaoFakeBot implements Bot{
     public array $calls=[];
     public array $membership=[];
     public bool $failPrompt=false;
+    public bool $failEntrance=false;
+    private int $nextMessage=1000;
     public function call(string $method,array $params):array{
         $this->calls[]=[$method,$params];
         if($method==='getChatMember'){
@@ -22,13 +24,14 @@ final class DaoFakeBot implements Bot{
             return $status==='unknown'?['ok'=>false,'error_code'=>500]:['ok'=>true,'result'=>['status'=>$status]];
         }
         if($this->failPrompt&&$method==='sendMessage'&&str_contains($params['text']??'','Правила приняты.'))return ['ok'=>false,'error_code'=>403];
-        return ['ok'=>true,'result'=>['message_id'=>42]];
+        if($this->failEntrance&&$method==='sendMessage'&&($params['chat_id']??null)==='-1001234567891')return ['ok'=>false,'error_code'=>400,'description'=>'test delivery failure'];
+        return ['ok'=>true,'result'=>['message_id'=>++$this->nextMessage]];
     }
 }
 function eq($a,$b):void{if($a!==$b)throw new RuntimeException('Assertion failed: '.json_encode([$a,$b],JSON_UNESCAPED_UNICODE));}
 $c=['hub_id'=>'test-hub','title'=>'Test hub','response_seconds'=>0,'chat_id'=>'-1001234567890','operator_chat_id'=>999,'extra_groups'=>[['key'=>'dao','hub_id'=>'test-dao','chat_id'=>'-1001234567891','entrance_thread_id'=>42]]];
 $portal=null;
-if(in_array('--portal-temp',$argv??[],true)){
+{ // Profile persistence is now a required invariant; always use temporary portal tables.
     $root=dirname(__DIR__,2).'/portal';
     require $root.'/admin/lib.php';require_once $root.'/admin/reader-admission.php';require_once $root.'/admin/reader-auth.php';
     $portal=db();
@@ -42,13 +45,14 @@ if(in_array('--portal-temp',$argv??[],true)){
         }
     }
     $portal->exec('CREATE TEMPORARY TABLE portal_reader_avatars (telegram_user_id VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,avatar_webp MEDIUMBLOB) ENGINE=InnoDB');
-    $c['portal_profile_db']=static fn()=>$portal;
+    $profileAvailable=true;
+    $c['portal_profile_db']=static function()use($portal,&$profileAvailable){return $profileAvailable?$portal:null;};
 }
 $bot=new DaoFakeBot();$now=time();$hub=new Hub($db,$bot,$c,static function()use(&$now){return $now;});
 $event=0;
-$msg=static function(int $id,string $text)use($hub,&$now,&$event):string{
+$msg=static function(int $id,string $text,bool $reply=false)use($hub,&$now,&$event):string{
     $event++;
-    return $hub->receive(['update_id'=>$event,'message'=>['message_id'=>$event,'date'=>$now,'chat'=>['id'=>$id,'type'=>'private'],'from'=>['id'=>$id,'is_bot'=>false,'first_name'=>'Test','username'=>'test_user'],'text'=>$text]]);
+    return $hub->receive(['update_id'=>$event,'message'=>['message_id'=>$event,'date'=>$now,'chat'=>['id'=>$id,'type'=>'private'],'from'=>['id'=>$id,'is_bot'=>false,'first_name'=>'Test','username'=>'test_user'],'text'=>$text]+($reply?['reply_to_message'=>['message_id'=>1]]:[])]);
 };
 $accept=static function(int $id,string $type='private')use($hub,&$event):string{
     return $hub->receive(['update_id'=>++$event,'callback_query'=>['id'=>'callback','from'=>['id'=>$id,'is_bot'=>false],'message'=>['chat'=>['type'=>$type,'id'=>$id]],'data'=>'trh:n:join:dao']]);
@@ -277,4 +281,43 @@ $now=strtotime('2026-12-17 21:00:00 UTC'); // midnight Moscow
 $hub->remind($id);eq(count($bot->calls),$before+1);
 $now=strtotime('2026-12-18 06:00:00 UTC'); // 09:00 Moscow
 $hub->remind($id);eq(count($bot->calls),$before+2);
+// Ordinary /start and the old button converge on one questionnaire.
+$now=time();$bot->calls=[];
+eq($msg(401,'/start'),'start');
+eq($last()['reply_markup']['inline_keyboard'][0][0]['callback_data'],'trh:n:join:dao');
+eq($click(401,'trh:n:join2'),'net_joined');
+eq($msg(401,'Анна',true),'intro_profile_question');eq(rp_load($portal,'401')['display_name'],'Анна');
+eq($msg(401,'/start'),'start');eq($last()['text'],'В каком городе вы живёте?');
+$profileAvailable=false;
+eq($msg(401,'Омск',true),'intro_profile_save_failed');
+eq($db->query("SELECT state FROM trh_dialogs WHERE telegram_user_id='401'")->fetchColumn(),'intro:field:residence_name');
+$profileAvailable=true;
+eq($msg(401,'Омск',true),'intro_profile_question');eq(rp_load($portal,'401')['residence_name'],'Омск');
+eq($msg(401,'—'),'intro_profile_question');
+eq($msg(401,'—'),'intro_profile_review');
+$d401=$db->query("SELECT id FROM trh_admission_profiles WHERE telegram_user_id='401'")->fetchColumn();
+$profileAvailable=false;
+eq($click(401,'trh:n:ap:s:'.$d401),'intro_profile_save_failed');
+$profileAvailable=true;
+$bot->failEntrance=true;
+eq($click(401,'trh:n:ap:s:'.$d401),'intro_post_failed');
+eq($number("SELECT COUNT(*) FROM trh_admission_profiles WHERE telegram_user_id='401'"),1);
+eq(count(array_filter($bot->calls,static fn($r)=>$r[0]==='sendMessage'&&$r[1]['chat_id']==='999')),0);
+$bot->failEntrance=false;
+eq($click(401,'trh:n:ap:s:'.$d401),'intro_posted');
+eq($click(401,'trh:n:ap:s:'.$d401),'intro_profile_stale');
+// Loose messages are not applications or relayed until the sender explicitly chooses contact.
+$bot->calls=[];eq($msg(402,'Хочу вступить'),'personal_or_admission');
+eq($number("SELECT COUNT(*) FROM trh_relays WHERE sender_chat_id='402'"),0);
+$contact=$last()['reply_markup']['inline_keyboard'][1][0]['callback_data'];
+eq($click(402,$contact),'relayed');eq($number("SELECT COUNT(*) FROM trh_relays WHERE sender_chat_id='402'"),2);
+eq($number("SELECT COUNT(*) FROM trh_admission_profiles WHERE telegram_user_id='402'"),0);
+eq($msg(402,'/start dao'),'start_dao');
+eq($accept(402),'net_joined');
+eq($msg(402,'Александр',true),'intro_profile_question');
+eq($msg(402,'/start city'),'start_city');
+eq($msg(402,'Курск',true),'profile_city_saved');
+eq($msg(402,'/start'),'start');
+eq($last()['text'],'Сколько вам лет?');
+eq($msg(402,'/skip'),'dialog_skipped');
 echo "DAO admission and hourly hub reminder tests: OK (fake bot; no live messages)\n";

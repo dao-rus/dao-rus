@@ -24,9 +24,14 @@ final class PortalProfile
         $db=self::db($config);if($db)\reader_bot_admission_state($db,$id,$state);
     }
     /** Only answers explicitly provided in the profile, not the Telegram nickname. */
-    public static function known(array $config,string $id): array
+    public static function known(array $config,string $id,bool $required=false): array
     {
-        $db=self::db($config);if(!$db)return [];
+        $db=self::db($config);
+        if(!$db){if($required)throw new \RuntimeException('Profile database unavailable');return [];}
+        if($required){
+            $q=$db->prepare('SELECT telegram_user_id FROM portal_readers WHERE telegram_user_id=? AND bot_contact_at IS NOT NULL');
+            $q->execute([$id]);if(!$q->fetchColumn())throw new \RuntimeException('Unknown bot contact');
+        }
         $profile=\rp_load($db,$id);$known=[];
         foreach(array_keys(AdmissionProfile::QUESTIONS) as $field){
             $value=$profile[$field]??null;

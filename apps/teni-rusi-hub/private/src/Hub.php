@@ -163,6 +163,13 @@ final class Hub
             if (str_starts_with($data, 'trh:x:') || str_starts_with($data, 'trh:n:')) return $this->network->callback($cb, (int)($update['update_id'] ?? 0));
             if (str_starts_with($data, 'trh:o:')) return $this->operatorDecision($cb);
             if (str_starts_with($data, 'trh:skipcontact:')) return $this->skipContact($cb);
+            if (preg_match('/^trh:contact:([1-9][0-9]{0,14})$/D',$data,$contact)) {
+                $from=$cb['from']??[];
+                if(!self::userId($from['id']??null)||($from['is_bot']??false)===true
+                    ||($cb['message']['chat']['type']??null)!=='private'||($cb['message']['chat']['id']??null)!==$from['id'])return 'ignored';
+                $this->bot->call('answerCallbackQuery',['callback_query_id'=>$cb['id'],'text'=>'Личное обращение, не заявка']);
+                return $this->relay(['from'=>$from,'chat'=>['id'=>$from['id']],'message_id'=>(int)$contact[1]],true);
+            }
             if (str_starts_with($data, 'trh:v:')) return $this->counted(fn() => $this->vote->callback($cb));
             return $this->callback($cb, (int)($update['update_id'] ?? 0));
         }
@@ -187,6 +194,7 @@ final class Hub
                 if ($m['text'] === '/start dao') return $this->network->startDao($chat);
                 if ($m['text'] === '/start city') return $this->network->startCity($chat,(int)($m['message_id']??0));
                 if($m['text']==='/start'&&$this->network->resumeHubIntro($chat))return 'start';
+                if($m['text']==='/start'&&$this->network->resumeDao($chat))return 'start';
                 $this->network->clearDialog((string)$m['from']['id']);
                 // «Рейтинг хаба» under a summary in the group opens the bot with /start top.
                 if ($m['text'] === '/start top') {
@@ -221,7 +229,12 @@ final class Hub
                 $voted = $this->counted(fn() => $this->vote->operatorCommand($m['text'], $operator) ?? '');
                 if ($voted !== '') return $voted;
             }
-            // A Telegram "Reply" is an answer to a relayed message, never an Exchange record.
+            // Profile answers take priority even when Telegram's Reply feature is used.
+            if($m['from']['id']!==$operator){
+                $profile=$this->network->profileDialogInput($m);
+                if($profile!==null)return $profile;
+            }
+            // Other Telegram replies remain personal correspondence, never Exchange records.
             if (!isset($m['reply_to_message'])) {
                 // The persistent keyboard and /find, /who, /me, /menu: no /start needed.
                 if (is_string($m['text'] ?? null)) {
@@ -230,6 +243,14 @@ final class Hub
                 }
                 $dialog = $this->network->dialogInput($m);
                 if ($dialog !== null) return $dialog;
+            }
+            if($m['from']['id']!==$operator && !$this->network->canRelayDirectly((string)$m['from']['id'])){
+                if($this->network->resumeDao((string)$m['from']['id']))return 'resume_dao';
+                $this->bot->call('sendMessage',['chat_id'=>$m['from']['id'],'text'=>'Чтобы вступить в ДАО, заполните анкету. Если хотите передать это сообщение организаторам, выберите личное обращение — это не заявка.','reply_markup'=>['inline_keyboard'=>[
+                    [['text'=>'Вступить в ДАО','url'=>'https://t.me/Daorus_bot?start=dao']],
+                    [['text'=>'Связаться с организаторами','callback_data'=>'trh:contact:'.$m['message_id']]]
+                ]]]);
+                return 'personal_or_admission';
             }
             return $this->relay($m);
         }
@@ -305,13 +326,13 @@ final class Hub
      * If the sender has an open request, the bot may now write to them, so the rules
      * with fresh buttons are sent again.
      */
-    private function relay(array $m): string
+    private function relay(array $m,bool $explicitContact=false): string
     {
         $operator = $this->config['operator_chat_id'] ?? null;
         if (!self::userId($operator)) return 'ignored';
         if ($m['from']['id'] === $operator) return $this->operatorReply($m, $operator);
         $name = trim(($m['from']['first_name'] ?? '') . ' ' . ($m['from']['last_name'] ?? ''));
-        $who = 'Сообщение боту от: ' . ($name !== '' ? $name : 'без имени') .
+        $who = ($explicitContact?'Личное обращение (не заявка) от: ':'Сообщение боту от: ') . ($name !== '' ? $name : 'без имени') .
             (isset($m['from']['username']) && is_string($m['from']['username']) ? ' (@' . $m['from']['username'] . ')' : '');
         $sender = $m['chat']['id'];
         $ids = [];
@@ -334,7 +355,7 @@ final class Hub
             $this->query('INSERT INTO trh_relays(hub_id,operator_message_id,sender_chat_id,created_at) VALUES (?,?,?,?)',
                 [$this->config['hub_id'], $operatorMessageId, (string)$sender, $this->now()]);
         }
-        $this->bot->call('sendMessage', ['chat_id' => $sender, 'text' => 'Ваше сообщение передано организаторам хаба.']);
+        $this->bot->call('sendMessage', ['chat_id' => $sender, 'text' => $explicitContact?'Личное сообщение передано организаторам. Для вступления заполните анкету.':'Ваше сообщение передано организаторам хаба.']);
         $slot = $this->query('SELECT current_request_id FROM trh_slots WHERE hub_id=? AND telegram_user_id=?',
             [$this->config['hub_id'], (string)$m['from']['id']])->fetch();
         if ($slot && $slot['current_request_id']) {
