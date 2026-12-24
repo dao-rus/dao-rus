@@ -292,7 +292,12 @@ final class Network
             if($joined!==false && $joined!==null && (int)$joined>=(int)$posted) {
                 $this->query('UPDATE trh_net SET dao_intro_posted_at=NULL WHERE hub_id=? AND telegram_user_id=?',[$this->hub(),$chat]);
             } else {
-                $this->send($chat,'Ваш рассказ уже передан участникам ДАО '.Community::date((int)$posted).'. Вы пока не в ДАО. Если хотите уточнить решение или подать новую заявку, ответьте на это сообщение — оно придёт организаторам.');
+                try{
+                    $dialogue=$this->dialogue();
+                    if($dialogue?->repeatInvitation($chat))return 'start_dao_accepted';
+                    $toMembers=(bool)$dialogue?->hasPost($chat);
+                }catch(\PDOException $e){error_log('entrance storage error '.$e->getCode());$toMembers=false;}
+                $this->send($chat,'Ваша анкета уже передана участникам ДАО '.Community::date((int)$posted).'. Вы пока не в ДАО. Если хотите что-то добавить или уточнить, напишите сюда — сообщение '.($toMembers?'увидят участники ДАО.':'придёт организаторам.'));
                 return 'start_dao_submitted';
             }
         }
@@ -326,7 +331,7 @@ final class Network
             }
         }
         $this->portalState($chat,'questionnaire');
-        $this->send($chat,"Познакомимся. Ответы сохраняются в профиле Ядра; имя и город видны вошедшим на портал. Возраст — только вам, навыки — по настройкам профиля. Анкета в закрытую Приёмную отправляется только с вашего согласия. Пропустить вопрос — «—», закончить — /skip.",['reply_markup'=>['remove_keyboard'=>true]]);
+        $this->send($chat,"Познакомимся. Ответы сохраняются в профиле Ядра; имя и город видны вошедшим на портал. Возраст — только вам, навыки — по настройкам профиля. Анкета в закрытую Приёмную отправляется только с вашего согласия. Пропустить вопрос — «—» (кроме последнего), закончить — /skip.",['reply_markup'=>['remove_keyboard'=>true]]);
         $this->resumeAdmissionProfile($chat,$draft);
     }
 
@@ -347,9 +352,9 @@ final class Network
         $data=json_decode($draft['data_json'],true,512,JSON_THROW_ON_ERROR);
         $next=AdmissionProfile::next($data);
         $this->setDialog($user,$next===null?'intro:review':'intro:field:'.$next);
-        if($next!==null){$this->send($user,AdmissionProfile::QUESTIONS[$next]);return;}
+        if($next!==null){$this->send($user,AdmissionProfile::question($next));return;}
         $this->send($user,"Проверьте анкету:\n\n".AdmissionProfile::preview($data).
-            "\n\nОтветы уже сохранены в профиле. Отправить анкету участникам закрытого чата-форума ДАО?",
+            "\n\nОтправить анкету участникам закрытого чата-форума ДАО?",
             self::buttons([[self::b('Отправить анкету','trh:n:ap:s:'.$draft['id'])],
                 [self::b('Исправить','trh:n:ap:e:'.$draft['id']),self::b('Отменить заявку','trh:n:ap:x:'.$draft['id'])]]));
     }
@@ -370,10 +375,10 @@ final class Network
                 $this->resumeAdmissionProfile($user,$draft);return $next===null?'intro_profile_review':'intro_profile_question';
             }
             try{$value=AdmissionProfile::answer($next,$text);}
-            catch(\InvalidArgumentException $e){$this->send($user,$e->getMessage().' Или «—».');return 'intro_profile_invalid';}
+            catch(\InvalidArgumentException $e){$this->send($user,$e->getMessage().($next===AdmissionProfile::REASON?'':' Или «—».'));return 'intro_profile_invalid';}
             try{
                 // Skipping a question must never erase a previously saved field.
-                if($value!==null&&!PortalProfile::answer($this->config,$user,$next,$value))throw new \RuntimeException('Profile database unavailable');
+                if($value!==null&&$next!==AdmissionProfile::REASON&&!PortalProfile::answer($this->config,$user,$next,$value))throw new \RuntimeException('Profile database unavailable');
             }catch(\Throwable $e){
                 error_log('Portal admission answer failed: '.get_class($e));
                 $this->send($user,'Не удалось сохранить ответ в профиле. Пожалуйста, повторите этот ответ позже.');
@@ -630,37 +635,16 @@ final class Network
      * someone arrives (not on every button), because it is a request to Telegram. True when he can use the
      * network afterwards. Never overrides an exclusion or a cut-off.
      */
-    /**
-     * A reply in the DAO chat to the bot's «Новый человек в Приёмной» post goes to that person in private
-     * (a link to join, a question). The person is read from the mention in the post itself, so nothing is stored.
-     * Returns null when the message is not such a reply.
-     */
-    public function entranceReply(array $m, string $key): ?string
+    /** The dialogue in «Приёмная»; null when the topic is not set up. */
+    public function dialogue(): ?Entrance
     {
-        if ($key !== 'dao') return null;
-        $to = $m['reply_to_message'] ?? null;
-        $text = is_string($m['text'] ?? null) ? $m['text'] : null;
-        if (!is_array($to) || $text === null || trim($text) === '' || !is_array($to['from'] ?? null) || ($to['from']['is_bot'] ?? false) !== true ||
-            !is_string($to['text'] ?? null) || !str_starts_with($to['text'], 'Новый человек в Приёмной:')) return null;
-        $from = $m['from'] ?? [];
-        if (($from['is_bot'] ?? false) === true && ($from['id'] ?? null) !== Reputation::ANONYMOUS_ADMIN_BOT) return null;
-        $applicant = null;
-        foreach ($to['entities'] ?? [] as $en) {
-            if (is_array($en) && ($en['type'] ?? null) === 'text_mention' && Hub::userId($en['user']['id'] ?? null)) { $applicant = (string)$en['user']['id']; break; }
+        $e = $this->entrance();
+        if ($e === null) return null;
+        foreach ($this->config['extra_groups'] ?? [] as $g) {
+            if (($g['key'] ?? null) === 'dao' && is_string($g['hub_id'] ?? null))
+                return new Entrance($this->db, $this->bot, $this->community, $this->clock, fn(string $u): string => $this->daoStatus($u), $this->hub(), $g['hub_id'], $e[0], $e[1]);
         }
-        if ($applicant === null || ($from['id'] ?? null) === (int)$applicant) return null;
-        $head = "Ответ участников ДАО на ваш рассказ:\n\n";
-        $entities = [];
-        foreach ($m['entities'] ?? [] as $en) {
-            if (is_array($en) && is_int($en['offset'] ?? null) && is_int($en['length'] ?? null)) $entities[] = ['offset' => $en['offset'] + Community::u16($head)] + $en;
-        }
-        $sent = $this->send($applicant, $head . $text, $entities ? ['entities' => $entities] : []);
-        if (empty($sent['ok'])) {
-            $this->bot->call('sendMessage', ['chat_id' => (string)$m['chat']['id'], 'text' => 'Не удалось передать ответ: человек не запускал бота или заблокировал его.',
-                'reply_parameters' => ['message_id' => $m['message_id'], 'allow_sending_without_reply' => true]]);
-            return 'entrance_reply_failed';
-        }
-        return 'entrance_reply_delivered';
+        return null;
     }
 
     /** [chat_id, thread_id] of the «Приёмная» topic in the DAO chat, or null when it is not set up. */
@@ -685,16 +669,19 @@ final class Network
         $text = $head . $name . (!empty($p['username']) ? ' (@' . $p['username'] . ')' : '');
         $text .= "\n\n" . $story;
         // Topic 1 is the General topic of a forum: Telegram wants no thread id for it (it can answer «thread not found» to 1).
-        $sent = $this->bot->call('sendMessage', ['chat_id' => $e[0], 'text' => $text, 'entities' => [$entity]] + ($e[1] > 1 ? ['message_thread_id' => $e[1]] : []));
+        $sent = $this->bot->call('sendMessage', ['chat_id' => $e[0], 'text' => $text, 'entities' => [$entity]] + Entrance::postButtons() + ($e[1] > 1 ? ['message_thread_id' => $e[1]] : []));
         if (empty($sent['ok'])) {
             $why = is_string($sent['description'] ?? null) ? mb_substr($sent['description'], 0, 200) : 'нет описания от Telegram';
             error_log('entrance post failed: ' . $why);
             $this->send($user,'Не удалось отправить анкету в Приёмную. Она сохранена. Повторите отправку позже.');
             return 'intro_post_failed';
         }
+        // Which post is about whom: «Принять», answers and later messages depend on it. A failure here must not repeat the post.
+        try { if (is_int($sent['result']['message_id'] ?? null)) $this->dialogue()?->posted($user, $sent['result']['message_id']); }
+        catch (\PDOException $e) { error_log('entrance storage error ' . $e->getCode()); }
         // Store only the time of confirmed forum delivery, not the story or a fabricated decision.
         $this->query('UPDATE trh_net SET dao_intro_posted_at=? WHERE hub_id=? AND telegram_user_id=?',[$this->now(),$this->hub(),$user]);
-        $this->send($user, '✓ Рассказ передан участникам ДАО в ветку «Приёмная». Когда они решат, вам пришлют ссылку на вступление в чат. Вы пока не в ДАО: вступление — через чат.');
+        $this->send($user, "✓ Анкета передана участникам ДАО в Приёмную. Ответ придёт сюда, в этот чат: закрепите его, чтобы не пропустить.\n\nЕсли хотите что-то добавить, пишите сюда же: сообщение увидят участники ДАО. Вы пока не в ДАО: вступление — через чат.");
         return 'intro_posted';
     }
 

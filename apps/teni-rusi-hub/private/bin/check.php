@@ -22,6 +22,10 @@ try {
     if (empty($chat['ok']) || (string)($chat['result']['id'] ?? '') !== $c['chat_id'] ||
         ($member['result']['status'] ?? '') !== 'administrator' || empty($member['result']['can_invite_users'])) throw new \RuntimeException('Chat access or invite permission unavailable');
     echo "Bot identity/chat access/can_invite_users: OK\n";
+    foreach ($c['extra_groups'] ?? [] as $g) if (($g['key'] ?? null) === 'dao') {
+        $dao = $bot->call('getChatMember', ['chat_id' => $g['chat_id'], 'user_id' => (int)$c['expected_bot_id']]);
+        echo 'DAO chat can_invite_users (button «Принять»): ' . (!empty($dao['result']['can_invite_users']) ? 'OK' : 'MISSING') . "\n";
+    }
     $webhook = $bot->call('getWebhookInfo', []);
     if (empty($webhook['ok'])) throw new \RuntimeException('Webhook status unavailable');
     $conflict = !empty($webhook['result']['url']) && $webhook['result']['url'] !== ($c['webhook_url'] ?? '');

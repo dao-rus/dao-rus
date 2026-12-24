@@ -6,7 +6,7 @@ use TeniRusi\Hub;
 use TeniRusi\Bot;
 $db=\TeniRusi\database(\TeniRusi\configuration());
 $schema=file_get_contents(__DIR__.'/../private/schema.sql');
-foreach(['trh_relays','trh_requests','trh_consents','trh_slots','trh_memberships','trh_people','trh_exclusions','trh_net','trh_reviews','trh_dialogs','trh_roster_membership','trh_broadcast_subscriptions','trh_admission_profiles'] as $table){
+foreach(['trh_relays','trh_requests','trh_consents','trh_slots','trh_memberships','trh_people','trh_exclusions','trh_net','trh_reviews','trh_dialogs','trh_roster_membership','trh_broadcast_subscriptions','trh_admission_profiles','trh_entrance_posts','trh_entrance_notes','trh_group_messages','trh_signals','trh_links','trh_departures','trh_reactions','trh_rep_alerts','trh_rep_news','trh_rep_posts','trh_votes','trh_vote_rolls','trh_vote_ballots','trh_voters','trh_moderation_settings','trh_moderation_rotation','trh_moderation_claims'] as $table){
     if(!preg_match('/CREATE TABLE (?:IF NOT EXISTS )?'.preg_quote($table,'/').' \((.*?)\) ENGINE=InnoDB[^;]*;/s',$schema,$m))throw new RuntimeException('Missing schema: '.$table);
     $sql=preg_replace('/,\s*FOREIGN KEY[^\n]*/','',$m[1]);
     $db->exec('CREATE TEMPORARY TABLE '.$table.' ('.$sql.') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
@@ -16,13 +16,17 @@ final class DaoFakeBot implements Bot{
     public array $membership=[];
     public bool $failPrompt=false;
     public bool $failEntrance=false;
+    public bool $noInviteRight=false;
+    public array $closed=[]; // private chats closed by the person
     private int $nextMessage=1000;
     public function call(string $method,array $params):array{
         $this->calls[]=[$method,$params];
         if($method==='getChatMember'){
             $status=$this->membership[$params['user_id']]??'left';
-            return $status==='unknown'?['ok'=>false,'error_code'=>500]:['ok'=>true,'result'=>['status'=>$status]];
+            return $status==='unknown'?['ok'=>false,'error_code'=>500]:['ok'=>true,'result'=>['status'=>$status]+($params['user_id']===779?['is_anonymous'=>true]:[])];
         }
+        if($method==='createChatInviteLink')return $this->noInviteRight?['ok'=>false,'error_code'=>400]:['ok'=>true,'result'=>['invite_link'=>'https://t.me/+test'.count($this->calls)]];
+        if(in_array($params['chat_id']??null,$this->closed,true))return ['ok'=>false,'error_code'=>403];
         if($this->failPrompt&&$method==='sendMessage'&&str_contains($params['text']??'','Правила приняты.'))return ['ok'=>false,'error_code'=>403];
         if($this->failEntrance&&$method==='sendMessage'&&($params['chat_id']??null)==='-1001234567891')return ['ok'=>false,'error_code'=>400,'description'=>'test delivery failure'];
         return ['ok'=>true,'result'=>['message_id'=>++$this->nextMessage]];
@@ -122,14 +126,17 @@ if($portal){
 eq($msg(103,'300'),'intro_profile_invalid');
 eq($msg(103,'34'),'intro_profile_question');
 if($portal)eq((int)rp_load($portal,'103')['age'],34);
-eq($msg(103,'Инженер'),'intro_profile_review');
+eq($msg(103,'Инженер'),'intro_profile_question');
+eq($last()['text'],\TeniRusi\AdmissionProfile::REASON_QUESTION);
+eq($msg(103,'—'),'intro_profile_invalid'); // the only question that cannot be skipped
+eq($msg(103,'Хочу быть полезным'),'intro_profile_review');
 if($portal)eq(rp_load($portal,'103')['occupation'],'Инженер');
 eq($number("SELECT COUNT(*) FROM trh_admission_profiles WHERE state='pending'"),1);
 eq($number("SELECT COUNT(*) FROM trh_admission_profiles WHERE state='confirmed'"),0);
 eq(count(array_filter($bot->calls,static fn($r)=>$r[0]==='sendMessage'&&$r[1]['chat_id']==='-1001234567891')),0);
 $draft=$db->query("SELECT * FROM trh_admission_profiles WHERE telegram_user_id='103'")->fetch();
 $fields=json_decode($draft['data_json'],true);unset($fields['_v'],$fields['_message_id']);
-eq($fields,['display_name'=>'Иван','residence_name'=>'Тула','age'=>34,'occupation'=>'Инженер']);
+eq($fields,['display_name'=>'Иван','residence_name'=>'Тула','age'=>34,'occupation'=>'Инженер','reason'=>'Хочу быть полезным']);
 $profileClick=static function(int $user,string $data,string $type='private')use($hub,&$event):string{
     return $hub->receive(['update_id'=>++$event,'callback_query'=>['id'=>'callback','from'=>['id'=>$user,'is_bot'=>false],'message'=>['chat'=>['type'=>$type,'id'=>$user]],'data'=>$data]]);
 };
@@ -169,7 +176,7 @@ eq($msg(107,'Мария'),'intro_profile_question');
 eq($msg(107,'Москва'),'intro_profile_question');
 $draft2=$db->query("SELECT * FROM trh_admission_profiles WHERE telegram_user_id='107'")->fetch();
 eq($profileClick(107,'trh:n:ap:p:'.$draft2['id']),'intro_profile_question'); // old button cannot bypass questions
-eq($msg(107,'45'),'intro_profile_question');eq($msg(107,'Учитель'),'intro_profile_review');
+eq($msg(107,'45'),'intro_profile_question');eq($msg(107,'Учитель'),'intro_profile_question');eq($msg(107,'Хочу быть полезным'),'intro_profile_review');
 eq($profileClick(107,'trh:n:ap:e:'.$draft2['id']),'intro_profile_edit');
 eq($msg(107,'Мария'),'intro_profile_question');
 eq($msg(107,'Казань'),'intro_profile_question');
@@ -180,7 +187,7 @@ eq($number("SELECT COUNT(*) FROM trh_admission_profiles WHERE telegram_user_id='
 eq($msg(108,'/start dao'),'start_dao');
 eq($profileClick(108,'trh:n:dao:decline'),'net_later');
 if($portal){eq($portal->query("SELECT dao_application_state FROM portal_readers WHERE telegram_user_id='108'")->fetchColumn(),'declined');eq($portal->query("SELECT oidc_subject FROM portal_readers WHERE telegram_user_id='108'")->fetchColumn(),null);}
-eq($accept(108),'net_joined');eq($msg(108,'Пётр'),'intro_profile_question');eq($msg(108,'Псков'),'intro_profile_question');eq($msg(108,'30'),'intro_profile_question');eq($msg(108,'Врач'),'intro_profile_review');
+eq($accept(108),'net_joined');eq($msg(108,'Пётр'),'intro_profile_question');eq($msg(108,'Псков'),'intro_profile_question');eq($msg(108,'30'),'intro_profile_question');eq($msg(108,'Врач'),'intro_profile_question');eq($msg(108,'Хочу быть полезным'),'intro_profile_review');
 $draft2=$db->query("SELECT * FROM trh_admission_profiles WHERE telegram_user_id='108'")->fetch();
 eq($profileClick(108,'trh:n:ap:x:'.$draft2['id']),'intro_profile_cancel');
 eq($number("SELECT COUNT(*) FROM trh_admission_profiles WHERE telegram_user_id='108'"),0);
@@ -242,7 +249,7 @@ if($portal){
     eq($msg(203,'/start dao'),'start_dao');
     eq($accept(203),'net_joined');
     eq($last()['text'],'Сколько вам лет?');
-    eq($msg(203,'не хочу'),'intro_profile_review');
+    eq($msg(203,'не хочу'),'intro_profile_question');eq($msg(203,'Хочу быть полезным'),'intro_profile_review');
     eq(rp_load($portal,'203')['age'],null);
     eq($msg(203,'/skip'),'dialog_skipped');
 }
@@ -294,7 +301,8 @@ eq($db->query("SELECT state FROM trh_dialogs WHERE telegram_user_id='401'")->fet
 $profileAvailable=true;
 eq($msg(401,'Омск',true),'intro_profile_question');eq(rp_load($portal,'401')['residence_name'],'Омск');
 eq($msg(401,'—'),'intro_profile_question');
-eq($msg(401,'—'),'intro_profile_review');
+eq($msg(401,'—'),'intro_profile_question');
+eq($msg(401,'Хочу быть полезным'),'intro_profile_review');
 $d401=$db->query("SELECT id FROM trh_admission_profiles WHERE telegram_user_id='401'")->fetchColumn();
 $profileAvailable=false;
 eq($click(401,'trh:n:ap:s:'.$d401),'intro_profile_save_failed');
@@ -320,4 +328,84 @@ eq($msg(402,'Курск',true),'profile_city_saved');
 eq($msg(402,'/start'),'start');
 eq($last()['text'],'Сколько вам лет?');
 eq($msg(402,'/skip'),'dialog_skipped');
+// ---- «Приёмная»: decision, answers both ways, reminders ----
+$dao=-1001234567891;$now=strtotime('2026-12-24 09:00:00 UTC'); // 12:00 Moscow
+$bot->membership[777]='member';$bot->membership[778]='member';$bot->membership[779]='administrator';
+$apply=static function(int $id)use($msg,$accept,$profileClick,$db):int{
+    eq($msg($id,'/start dao'),'start_dao');eq($accept($id),'net_joined');
+    foreach(['Олег','Тверь','40','Плотник'] as $a)eq($msg($id,$a),'intro_profile_question');
+    eq($msg($id,'Хочу общаться'),'intro_profile_review');
+    eq($profileClick($id,'trh:n:ap:s:'.$db->query("SELECT id FROM trh_admission_profiles WHERE telegram_user_id='$id'")->fetchColumn()),'intro_posted');
+    return (int)$db->query("SELECT message_id FROM trh_entrance_posts WHERE telegram_user_id='$id' ORDER BY message_id DESC LIMIT 1")->fetchColumn();
+};
+$press=static function(int $user,string $data,int $chat,int $mid)use($hub,&$event):string{
+    return $hub->receive(['update_id'=>++$event,'callback_query'=>['id'=>'cb','from'=>['id'=>$user,'is_bot'=>false,'first_name'=>'Член'.$user],'message'=>['message_id'=>$mid,'chat'=>['type'=>$chat<0?'supergroup':'private','id'=>$chat]],'data'=>$data]]);
+};
+$inChat=static function(int $to,array $body,array $from=['id'=>777,'is_bot'=>false,'first_name'=>'Член'],bool $toBot=true)use($hub,$dao,&$now,&$event):string{
+    return $hub->receive(['update_id'=>++$event,'message'=>['message_id'=>500000+$event,'date'=>$now,'chat'=>['id'=>$dao,'type'=>'supergroup'],'from'=>$from,'reply_to_message'=>['message_id'=>$to,'from'=>['id'=>1,'is_bot'=>$toBot]]]+$body]);
+};
+$to=static fn(string $chat,string $method='sendMessage')=>array_values(array_filter($bot->calls,static fn($r)=>$r[0]===$method&&(string)($r[1]['chat_id']??'')===$chat));
+$note=static fn(int $user,string $kind)=>$db->query("SELECT * FROM trh_entrance_notes WHERE telegram_user_id='$user' AND kind='$kind' ORDER BY sent_at DESC,id LIMIT 1")->fetch();
+$post=$apply(501);
+$posted=array_values(array_filter($to((string)$dao),static fn($r)=>str_contains($r[1]['text'],'Хочу общаться')));
+eq($posted[0][1]['reply_markup']['inline_keyboard'][0][0]['callback_data'],'trh:e:a');
+eq(str_contains(json_encode(rp_load($portal,'501'),JSON_UNESCAPED_UNICODE),'Хочу общаться'),false); // the reason stays out of the profile
+// An answer reaches the person with no mention in the post at all: the post number is enough.
+$bot->calls=[];eq($inChat($post,['text'=>'Чем занимаетесь?']),'entrance_reply_delivered');
+$private=$to('501')[0][1];eq(str_contains($private['text'],'Чем занимаетесь?'),true);
+$read=$private['reply_markup']['inline_keyboard'][0][0]['callback_data'];
+eq(end($to((string)$dao)[0])['text'],'Доставлено кандидату.');
+eq($inChat($post,['photo'=>[1],'caption'=>'карта']),'entrance_reply_delivered');eq(count($to('501','copyMessage')),1);
+eq($inChat($post,['text'=>'от другого бота'],['id'=>136817688,'is_bot'=>true]),'ignored');
+eq($inChat($post,['text'=>'от канала','sender_chat'=>['id'=>-1009]],['id'=>136817688,'is_bot'=>true]),'entrance_reply_delivered');
+$bot->calls=[];$inChat(999999,['text'=>'между собой']);$inChat($post,['text'=>'участнику'],['id'=>777,'is_bot'=>false],false);eq(count($to('501')),0);
+// One stream of reminders, without an end, in the daytime only.
+eq($number("SELECT COUNT(*) FROM trh_entrance_notes WHERE telegram_user_id='501' AND remind_at IS NOT NULL"),1);
+$bot->calls=[];$now+=10800;$hub->tick();eq(count($to('501')),1);$hub->tick();eq(count($to('501')),1);
+$now=strtotime('2026-12-24 22:00:00 UTC');$hub->tick();eq(count($to('501')),1);
+for($day=0;$day<40;$day++){$now=strtotime('2026-12-26 10:00:00 UTC')+$day*86400;$before=count($to('501'));$hub->tick();eq(count($to('501')),$before+1);}
+eq(count($to('501','deleteMessage'))>=40,true);
+eq($press(502,$read,502,1),'entrance_denied');
+eq($press(501,$read,501,1),'entrance_read');
+eq($number("SELECT COUNT(*) FROM trh_entrance_notes WHERE telegram_user_id='501' AND state='sent'"),0);
+$bot->calls=[];$now+=86400*2;$hub->tick();eq(count($to('501')),0);
+// His own words go under his post, and a reply to them comes back; the operator is not involved.
+$bot->calls=[];eq($msg(501,'Я плотник'),'applicant_passed');
+$own=array_values($to((string)$dao))[0][1];eq($own['reply_parameters']['message_id'],$post);eq($own['message_thread_id'],42);eq(count($to('999')),0);
+$relay=(int)$db->query("SELECT operator_message_id FROM trh_relays WHERE hub_id='test-dao' AND sender_chat_id='501'")->fetchColumn();
+eq($inChat($relay,['text'=>'Отлично']),'entrance_reply_delivered');
+eq($msg(501,'Спасибо',true),'applicant_passed');eq($note(501,'answer')['state'],'done');
+// «Принять»: members only, once, never oneself; a missing right leaves the decision open.
+eq($press(600,'trh:e:a',$dao,$post),'accept_denied');
+eq($press(777,'trh:e:a',777,$post),'ignored');
+$bot->noInviteRight=true;eq($press(777,'trh:e:a',$dao,$post),'accept_no_link');$bot->noInviteRight=false;
+$bot->calls=[];eq($press(777,'trh:e:a',$dao,$post),'accept_sent');
+eq(array_values(array_filter($bot->calls,static fn($r)=>$r[0]==='createChatInviteLink'))[0][1]['member_limit'],1);
+eq($press(778,'trh:e:a',$dao,$post),'accept_repeated');
+$greeting=$to('501')[0][1];$link=$greeting['reply_markup']['inline_keyboard'][0][0]['url'];
+eq($greeting['text'],\TeniRusi\Entrance::GREETING);eq(count($to('501')),1);
+foreach($to((string)$dao) as $r)eq(str_contains(json_encode($r[1],JSON_UNESCAPED_SLASHES),$link),false); // the link is only his
+eq(str_contains($to((string)$dao)[0][1]['text'],'Член777'),true);
+$bot->calls=[];eq($msg(501,'/start dao'),'start_dao_accepted');eq($to('501')[0][1]['reply_markup']['inline_keyboard'][0][0]['url'],$link);
+$join501=['update_id'=>++$event,'chat_member'=>['chat'=>['id'=>$dao,'type'=>'supergroup'],'date'=>$now,'from'=>['id'=>501,'is_bot'=>false],'old_chat_member'=>['status'=>'left','user'=>['id'=>501,'is_bot'=>false]],'new_chat_member'=>['status'=>'member','user'=>['id'=>501,'is_bot'=>false,'first_name'=>'Олег']]]];
+$bot->membership[501]='member';$bot->calls=[];$hub->receive($join501);
+eq(str_ends_with($to((string)$dao,'editMessageText')[0][1]['text'],'Вошёл в чат.'),true);eq($note(501,'accept')['link'],null);
+$bot->calls=[];$now+=86400*3;$hub->tick();eq(count($to('501')),0);
+eq($inChat($post,['text'=>'Рады!']),'group_message_recorded');eq(count($to('501')),0);
+// Anonymous administrator stays anonymous; refusal ends the application and revokes the link.
+$post=$apply(502);$bot->calls=[];eq($press(779,'trh:e:a',$dao,$post),'accept_sent');
+eq(str_contains($to((string)$dao)[0][1]['text'],'администратор'),true);eq(str_contains($to((string)$dao)[0][1]['text'],'Член779'),false);
+$now+=86400;while((int)gmdate('G',$now+10800)<10)$now+=3600;$hub->tick();
+$no=array_values(array_filter($to('502'),static fn($r)=>count($r[1]['reply_markup']['inline_keyboard']??[])===2))[0][1]['reply_markup']['inline_keyboard'][1][0]['callback_data'];
+eq($press(502,$no,502,1),'entrance_withdrawn');eq(count(array_filter($bot->calls,static fn($r)=>$r[0]==='revokeChatInviteLink')),1);
+eq($press(502,$no,502,1),'entrance_stale');eq($msg(502,'/start dao'),'start_dao');
+// The person closed the chat: the topic says so; on return the invitation goes out once.
+$post=$apply(503);$bot->closed=['503'];$bot->calls=[];eq($press(777,'trh:e:a',$dao,$post),'accept_blocked');
+eq(str_contains($to((string)$dao)[0][1]['text'],'Не доставлено'),true);
+$now+=86400;$before=count($to('503'));$hub->tick();eq(count($to('503')),$before);
+$bot->closed=[];$bot->calls=[];eq($msg(503,'/start dao'),'start_dao_accepted');eq(count($to('503')),1);
+// A day without an answer: one reminder in the topic.
+$post=$apply(504);$bot->calls=[];$now+=86400;$hub->tick();
+$ask=static fn()=>count(array_filter($to((string)$dao),static fn($r)=>$r[1]['text']==='Анкета уже сутки ждёт ответа.'&&$r[1]['reply_parameters']['message_id']===$post));
+eq($ask(),1);$now+=86400;$hub->tick();eq($ask(),1);
 echo "DAO admission and hourly hub reminder tests: OK (fake bot; no live messages)\n";

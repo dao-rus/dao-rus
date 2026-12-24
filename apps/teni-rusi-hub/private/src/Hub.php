@@ -61,11 +61,15 @@ final class Hub
                 $g['community']->remember($u, true);
                 // Names are shown by the hub's rating and menu too, so the hub keeps them as well.
                 $this->community->remember($u, true);
-                if (is_array($u['chat_member'] ?? null)) return $g['community']->chatMember($u['chat_member']);
+                if (is_array($u['chat_member'] ?? null)) {
+                    $kept = $g['community']->chatMember($u['chat_member']);
+                    if ($g['key'] === 'dao') $this->network->dialogue()?->chatMember($u['chat_member']);
+                    return $kept;
+                }
                 if (is_array($u['message_reaction'] ?? null)) return $g['reputation']->reaction($u['message_reaction']);
                 if (is_array($u['message_reaction_count'] ?? null)) return 'reaction_count_only';
                 if (is_array($u['message'] ?? null)) {
-                    $reply = $this->network->entranceReply($u['message'], $g['key']);
+                    $reply = $g['key'] === 'dao' ? $this->network->dialogue()?->reply($u['message']) : null;
                     $kept = $g['reputation']->message($u['message']);
                     return $reply ?? $kept;
                 }
@@ -127,6 +131,8 @@ final class Hub
                     $this->bot->call('sendMessage',['chat_id'=>(string)$private['from']['id'],'text'=>'Создан профиль Ядра: https://daorus.org/auth/profile.php. В каталоге он появится после входа или указания города. Это не членство и не согласие на оповещения.']);
                 }
             }catch(\Throwable $e){error_log('Portal contact registration failed: '.get_class($e));}
+            // Someone who had closed the chat with the bot is back: an invitation that did not arrive goes out now.
+            $this->counted(function()use($private){$this->network->dialogue()?->wake((string)$private['from']['id']);return 'woken';});
         }
         // Membership tracking is independent of admission and must not interrupt the update queue.
         try {
@@ -161,6 +167,7 @@ final class Hub
         if (is_array($cb)) {
             $data = is_string($cb['data'] ?? null) ? $cb['data'] : '';
             if (str_starts_with($data, 'trh:x:') || str_starts_with($data, 'trh:n:')) return $this->network->callback($cb, (int)($update['update_id'] ?? 0));
+            if (str_starts_with($data, 'trh:e:')) return $this->counted(fn() => $this->network->dialogue()?->callback($cb) ?? 'ignored');
             if (str_starts_with($data, 'trh:o:')) return $this->operatorDecision($cb);
             if (str_starts_with($data, 'trh:skipcontact:')) return $this->skipContact($cb);
             if (preg_match('/^trh:contact:([1-9][0-9]{0,14})$/D',$data,$contact)) {
@@ -243,6 +250,10 @@ final class Hub
                 }
                 $dialog = $this->network->dialogInput($m);
                 if ($dialog !== null) return $dialog;
+            }
+            if($m['from']['id']!==$operator){
+                $passed=$this->counted(fn()=>$this->network->dialogue()?->fromApplicant($m)??'');
+                if($passed!==''&&$passed!=='reputation_error')return $passed;
             }
             if($m['from']['id']!==$operator && !$this->network->canRelayDirectly((string)$m['from']['id'])){
                 if($this->network->resumeDao((string)$m['from']['id']))return 'resume_dao';
@@ -830,6 +841,7 @@ final class Hub
             [$this->config['hub_id'], $now, $now - self::REMIND_EVERY])->fetchAll();
         foreach ($due as $r) $this->remind($r['id']);
         $this->network->tick(false);
+        $this->counted(fn() => $this->network->dialogue()?->tick() ?? 'ignored');
         $multi = count($this->groups) > 0;
         $this->counted(fn() => $this->reputationSignals($this->reputation, $this->community, $multi ? $this->network->mainTitle() : null));
         foreach ($this->groups as $g) $this->counted(fn() => $this->reputationSignals($g['reputation'], $g['community'], $g['title']));

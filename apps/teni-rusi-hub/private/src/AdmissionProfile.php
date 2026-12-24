@@ -11,14 +11,29 @@ final class AdmissionProfile
         'age'=>'Сколько вам лет?',
         'occupation'=>'Чем вы занимаетесь? Что умеете делать?',
     ];
+    /** Asked last and only of those who apply to the DAO. Cannot be skipped; goes to «Приёмная», never to the profile. */
+    public const REASON='reason';
+    public const REASON_QUESTION='Почему вы хотите вступить в ДАО? Хватит нескольких фраз. Этот ответ прочтут только участники ДАО, в профиль он не попадёт.';
+    private const REASON_MAX=1000;
+    public static function question(string $field): string
+    {
+        return $field===self::REASON?self::REASON_QUESTION:self::QUESTIONS[$field];
+    }
     public static function next(array $data): ?string
     {
         foreach(self::QUESTIONS as $key=>$prompt)if(!array_key_exists($key,$data))return $key;
-        return null;
+        return isset($data[self::REASON])?null:self::REASON;
     }
     public static function answer(string $field,string $value): mixed
     {
         $value=trim($value);
+        if($field===self::REASON){
+            if(!mb_check_encoding($value,'UTF-8')||preg_match('/\p{L}{2}/u',$value)!==1
+                ||in_array(mb_strtolower($value),['пропустить','не хочу','не скажу','не буду'],true))
+                throw new \InvalidArgumentException('Без этого ответа заявку не отправить. Напишите, почему хотите вступить, или /skip, чтобы отменить её.');
+            if(mb_strlen($value)>self::REASON_MAX)throw new \InvalidArgumentException('Слишком длинно: уложитесь в '.self::REASON_MAX.' символов.');
+            return $value;
+        }
         if(!isset(self::QUESTIONS[$field])||!mb_check_encoding($value,'UTF-8')
             ||preg_match('/[\p{Cc}]/u',str_replace(["\r","\n","\t"],'',$value)))
             throw new \InvalidArgumentException('Введите ответ текстом.');
@@ -37,6 +52,7 @@ final class AdmissionProfile
     {
         $lines=[];
         foreach(self::LABELS as $label=>$key)if(isset($data[$key])&&$data[$key]!=='')$lines[]=$label.': '.$data[$key];
+        if(isset($data[self::REASON]))$lines[]='Почему хочет вступить: '.$data[self::REASON];
         return implode("\n",$lines);
     }
 }
