@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__.'/../admin/seo.php';
+require __DIR__.'/../indexnow.php';
 function check_seo(bool $ok):void{if(!$ok)throw new RuntimeException('SEO test failed');}
 $o='https://daorus.org';
 check_seo(seo_url($o,'article','one & two')===$o.'/?article=one%20%26%20two');
@@ -18,4 +19,13 @@ $xml=seo_sitemap($d,$o);
 $x=simplexml_load_string($xml);check_seo($x!==false&&count($x->url)===5);
 check_seo(str_contains($xml,'?article=visible')&&!str_contains($xml,'draft-only')&&!str_contains($xml,'future-only'));
 check_seo(str_contains(seo_robots($o),'Sitemap: '.$o.'/sitemap.xml'));
+$before=indexnow_articles($xml,$o);
+check_seo(array_keys($before)===[$o.'/?article=visible']);
+check_seo(indexnow_changes($before,$before)===[]);
+$d->exec("UPDATE articles SET updated_at='2026-12-09 00:00:00' WHERE id=1; INSERT INTO articles VALUES(4,'new','published','2026-12-09 00:00:00','2026-12-09 00:00:00')");
+$after=indexnow_articles(seo_sitemap($d,$o),$o);
+check_seo(indexnow_changes($before,$after)===[$o.'/?article=new'=>'published',$o.'/?article=visible'=>'updated']);
+$d->exec("DELETE FROM articles WHERE id=1; UPDATE articles SET status='draft' WHERE id=4");
+check_seo(indexnow_changes($after,indexnow_articles(seo_sitemap($d,$o),$o))===[$o.'/?article=new'=>'removed',$o.'/?article=visible'=>'removed']);
+check_seo(indexnow_articles($xml,'https://dao.h1n.ru')===[]);
 echo "SEO_TEST_OK\n";
