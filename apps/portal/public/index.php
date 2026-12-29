@@ -30,13 +30,13 @@ function cards(array $articles): void {
     }
     echo '</div>';
 }
-function news_list(array $news): void {
+function news_list(array $news,bool $archive=false): void {
     if (!$news) { echo '<p class="empty">Новостей пока нет.</p>'; return; }
     echo '<div class="news-list">';
     foreach($news as $n) {
         $dt=new DateTimeImmutable($n['date'],new DateTimeZone('UTC'));
         $dt=$dt->setTimezone(new DateTimeZone('Europe/Moscow'));
-        echo '<article class="news-item"><time datetime="'.h($dt->format(DATE_ATOM)).'">'.h($dt->format('d.m · H:i')).'</time><h3><a href="'.h(url('article',$n['slug'])).'">'.h($n['title']!==''?$n['title']:'Без заголовка').'</a></h3></article>';
+        echo '<article class="news-item"><time datetime="'.h($dt->format(DATE_ATOM)).'">'.h($dt->format($archive?'d.m.Y · H:i':'d.m · H:i')).'</time><h3><a href="'.h(url('article',$n['slug'])).'">'.h($n['title']!==''?$n['title']:'Без заголовка').'</a></h3></article>';
     }
     echo '</div>';
 }
@@ -48,6 +48,18 @@ try {
     foreach(['page','article','rubric','author'] as $k) if(isset($_GET[$k])) { $kind=$k; $slug=is_string($_GET[$k])?$_GET[$k]:''; break; }
     if ($kind==='page') {
         if($slug==='join'){$entry=join_page();$title=$entry['title'];$lead='Децентрализованная автономная организация Русь';}
+        elseif($slug==='news'){
+            $page=filter_var($_GET['p']??'1',FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>intdiv(PHP_INT_MAX-40,40)]]);
+            if($page!==false){
+                $offset=($page-1)*40;
+                $news=rows($db,$base." AND a.kind='news' ORDER BY a.`date` DESC,a.id DESC LIMIT 41 OFFSET ".$offset);
+                if($page===1||$news){
+                    $title='Все новости';$lead='Хронологическая лента новостей портала Русь.';
+                    $entry=['title'=>$title,'news_page'=>$page,'has_next'=>count($news)>40];
+                    $news=array_slice($news,0,40);
+                }
+            }
+        }
     } elseif ($kind==='article') {
         $entry=rows($db,$base.' AND a.slug=?',[$slug])[0]??null;
         if($entry){$title=$entry['title']!==''?$entry['title']:'Русь';$lead=$entry['lead'];}
@@ -78,7 +90,7 @@ if(is_file(__DIR__.'/admin/lib.php')){
     catch(Throwable $e){if(session_status()===PHP_SESSION_ACTIVE)session_write_close();error_log('Reader session unavailable: '.get_class($e));}
 }
 $readerNext=reader_return($_SERVER['REQUEST_URI']??'/');
-$analyticsPage=($kind==='home'?'home':($kind==='page'&&$entry?'join':($entry&&in_array($kind,['article','rubric','author'],true)?$kind.':'.(int)$entry['id']:'')));
+$analyticsPage=($kind==='home'?'home':($kind==='page'&&$slug==='join'&&$entry?'join':($entry&&in_array($kind,['article','rubric','author'],true)?$kind.':'.(int)$entry['id']:'')));
 ?><!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=h($seo['title'])?></title><meta name="description" content="<?=h($seo['description'])?>"><meta property="og:title" content="<?=h($seo['title'])?>"><meta property="og:description" content="<?=h($seo['description'])?>"><meta property="og:site_name" content="Русь"><meta property="og:type" content="<?=$kind==='article'&&$entry?'article':'website'?>"><?php if($seo['canonical']&&is_file(__DIR__.'/admin/lib.php')):?><link rel="canonical" href="<?=h($seo['canonical'])?>"><meta property="og:url" content="<?=h($seo['canonical'])?>"><?php if($seo['image']):?><meta property="og:image" content="<?=h($seo['image'])?>"><?php endif;?><?php if($seo['schema']):?><script type="application/ld+json"><?=seo_json($seo['schema'])?></script><?php endif;?><?php endif;?><link rel="icon" type="image/svg+xml" href="rus-favicon.svg?v=4"><link rel="stylesheet" href="style.css?v=<?=h(substr(hash_file('sha256',__DIR__.'/style.css'),0,16))?>"><link rel="stylesheet" href="header.css?v=<?=h(substr(hash_file('sha256',__DIR__.'/header.css'),0,16))?>"><link rel="stylesheet" href="reader-auth.css?v=1"><?php if($analyticsPage!==''&&is_file(__DIR__.'/admin/lib.php')):?><script defer src="/analytics.js?v=2" data-page="<?=h($analyticsPage)?>"></script><?php endif;?></head><body>
 <header class="portal-header"><div class="wrap head portal-head"><a class="brand" href="./"><img src="rus-logo.svg?v=4" alt="Русь" width="172" height="52"></a><nav class="head-rubrics" aria-label="Рубрики"><?php foreach($rubrics as $r): if($r['parent_id']===null):?><a href="<?=h(url('rubric',$r['slug']))?>"><?=h($r['title'])?></a><?php endif; endforeach;?></nav><a class="core-link" href="?page=join">Вступить в ДАО</a><?php if(is_file(__DIR__.'/admin/lib.php')):?><a class="reader-link" href="<?=h(READER_ORIGIN.($reader?'/auth/profile.php':'/auth/start.php?next='.rawurlencode($readerNext)))?>" title="<?=h($reader?$reader['name']:'Войти через Telegram')?>"><?=h($reader?$reader['name']:'Войти')?></a><?php endif;?></div><a class="askinya-link" href="https://t.me/Askinya_bot?start=dao" aria-label="Поговорить с Аскиней" title="Поговорить с Аскиней"><img src="askinya.webp" width="44" height="44" alt=""></a></header>
 <main class="wrap">
@@ -86,9 +98,15 @@ $analyticsPage=($kind==='home'?'home':($kind==='page'&&$entry?'join':($entry&&in
 <nav class="feed-switch" aria-label="Поток публикаций"><a href="?feed=articles"<?=$feed==='articles'?' aria-current="page"':''?>>Статьи</a><a href="?feed=news"<?=$feed==='news'?' aria-current="page"':''?>>Новости</a></nav>
 <div class="home-feeds" data-feed="<?=h($feed)?>">
 <section class="article-feed" aria-labelledby="articles-heading"><h1 class="feed-heading" id="articles-heading">Статьи</h1><?php cards($articles);?></section>
-<section class="news-feed" aria-labelledby="news-heading"><h2 class="feed-heading" id="news-heading">Новости</h2><?php news_list($news);?></section>
+<section class="news-feed" aria-labelledby="news-heading"><h2 class="feed-heading" id="news-heading">Новости</h2><?php news_list($news);?><p><a href="?page=news">Все новости →</a></p></section>
 </div>
 <?php elseif(!$entry):?><h1>Страница не найдена</h1><a href="./">На главную</a>
+<?php elseif($kind==='page'&&$slug==='news'):?>
+<section class="reading"><h1><?=h($title)?></h1><?php if($entry['news_page']>1):?><p>Страница <?=$entry['news_page']?></p><?php endif;?><?php news_list($news,true);?>
+<nav aria-label="Страницы новостей" class="subrubrics">
+<?php if($entry['news_page']>1):?><a href="<?=h('?page=news'.($entry['news_page']>2?'&p='.($entry['news_page']-1):''))?>">← Новее</a><?php endif;?>
+<?php if($entry['has_next']):?><a href="<?=h('?page=news&p='.($entry['news_page']+1))?>">Раньше →</a><?php endif;?>
+</nav></section>
 <?php elseif($kind==='page'):?><article class="reading"><h1><?=h($entry['title'])?></h1><div class="article-body"><?=join_page_html($entry['body'])?></div></article>
 <?php elseif($kind==='article'):?>
 <article class="reading"><?php if($entry['rubric_slug']!==null):?><a class="rubric" href="<?=h(url('rubric',$entry['rubric_slug']))?>"><?=h($entry['rubric_title'])?></a><?php endif;?><?php if($entry['title']!==''):?><h1><?=h($entry['title'])?></h1><?php endif;?><?php if($entry['lead']!==''):?><p class="lead"><?=h($entry['lead'])?></p><?php endif;?><p class="byline"><?php if($entry['author_slug']!==null):?><a href="<?=h(url('author',$entry['author_slug']))?>"><?=h($entry['author_name'])?></a> · <?php endif;?><?=h(substr($entry['date'],0,10))?></p><?php if((int)($entry['show_cover']??1)===1 && image_url($entry['cover'])):?><img class="cover" src="<?=h($entry['cover'])?>" alt="<?=h($entry['title'])?>"><?php endif;?><div class="article-body"><?=clean_html($entry['content'])?></div></article>

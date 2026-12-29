@@ -34,6 +34,13 @@ function seo_metadata(string $origin,string $kind,string $slug,?array $entry,str
     }
     if(!$entry)return $m;
     $m['canonical']=seo_url($origin,$kind,$slug);
+    if($kind==='page'&&$slug==='news'){
+        $page=(int)$entry['news_page'];
+        if($page>1)$m['canonical'].='&p='.$page;
+        $m['title']='Все новости'.($page>1?' — страница '.$page:'').' — Русь';
+        $m['description']='Хронологическая лента новостей портала Русь.'.($page>1?' Страница '.$page.'.':'');
+        return $m;
+    }
     if($kind==='article'){
         $headline=seo_text($entry['title']??'',255);
         $m['title']=($headline!==''?$headline:'Материал').' — Русь';
@@ -76,6 +83,7 @@ function seo_sitemap(PDO $db,string $origin): string {
     };
     $add(seo_url($origin));
     $add(seo_url($origin,'page','join'));
+    $add(seo_url($origin,'page','news'));
     foreach(['rubric'=>'rubrics','author'=>'authors'] as $kind=>$table){
         foreach($db->query('SELECT slug FROM '.$table.' ORDER BY id') as $row)$add(seo_url($origin,$kind,$row['slug']));
     }
