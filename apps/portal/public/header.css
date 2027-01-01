@@ -1,10 +1,20 @@
 /* The radio link belongs to the full-width header, not to the centered navigation. */
 .portal-header{position:relative}
-.portal-head{width:calc(100% - 112px);flex-direction:row;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:clamp(10px,1.3vw,20px)}
+.portal-head{width:calc(100% - 225px);margin-right:max(225px,calc((100% - 1180px)/2));flex-direction:row;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:clamp(10px,1.3vw,20px)}
 .portal-head .head-rubrics{flex:1 1 auto;min-width:0;flex-wrap:nowrap;gap:clamp(10px,1.3vw,20px);overflow-x:auto;white-space:nowrap;scrollbar-width:thin;padding-block:6px}
 .portal-head .head-rubrics a,.portal-head .core-link{flex:none}
-.portal-header>.radio-link{position:absolute;right:12px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:44px;height:44px;border-radius:50%;box-shadow:0 0 0 1px var(--gold);color:var(--gold);font-size:10px;font-weight:600;line-height:1;text-decoration:none}
-.portal-header>.radio-link:hover,.portal-header>.radio-link:focus-visible{background:var(--gold);color:#192c3d;outline:2px solid var(--gold);outline-offset:3px}
-.portal-header>.radio-link .radio-icon{font-size:15px}
-@media(max-width:900px){.portal-head{width:calc(100% - 64px);margin-left:0;margin-right:64px;min-height:70px;padding-block:10px}.portal-head .brand img{width:clamp(82px,16vw,145px)}.portal-head .core-link{font-size:13px;padding:6px 9px}}
-@media(max-width:600px){.portal-head{width:calc(100% - 48px);margin-right:48px;gap:7px;min-height:60px;padding-inline:10px}.portal-head .brand img{width:82px}.portal-head .core-link{font-size:11px;padding:5px 6px}.portal-header>.radio-link{right:6px;width:36px;height:36px}.portal-head .head-rubrics{font-size:13px}}
+.portal-header>.radio-link{position:absolute;right:12px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:9px;width:200px;min-height:60px;padding:7px 9px;border:1px solid #c2a36b66;border-radius:12px;background:#233b4d;color:var(--gold);line-height:1.15;text-decoration:none}
+.portal-header>.radio-link:hover,.portal-header>.radio-link:focus-visible{background:#304b60;border-color:var(--gold);outline:2px solid var(--gold);outline-offset:2px;text-decoration:none}
+.radio-mark{display:grid;place-items:center;flex:none;width:43px;height:43px;border-radius:8px;background:#192c3d}
+.radio-mark svg{width:37px;height:37px;display:block}
+.radio-copy{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.radio-name{color:var(--paper);font-size:14px;font-weight:650;white-space:nowrap}
+.radio-status{display:flex;align-items:center;gap:5px;color:#c5cbd0;font-size:10px;white-space:nowrap}
+.radio-dot{width:7px;height:7px;border-radius:50%;background:#a2aab0;flex:none}
+.radio-link[data-radio-live="true"] .radio-dot{background:#5ad394;box-shadow:0 0 6px #5ad39466}
+.radio-link[data-radio-live="true"] .radio-status{color:#91dcb0}
+.radio-current{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:#d9d4c7}
+.radio-current[hidden]{display:none}
+.radio-play{display:grid;place-items:center;flex:none;width:24px;height:24px;border:1px solid #c2a36b88;border-radius:50%;font-size:10px;padding-left:1px}
+@media(max-width:900px){.portal-head{width:calc(100% - 132px);margin-left:0;margin-right:132px;min-height:70px;padding-block:10px}.portal-head .brand img{width:clamp(82px,16vw,145px)}.portal-head .core-link{font-size:13px;padding:6px 9px}.portal-header>.radio-link{width:116px;min-height:50px;right:8px;padding:5px;gap:5px}.radio-mark{width:32px;height:36px}.radio-mark svg{width:29px;height:29px}.radio-name{font-size:12px}.radio-full-name,.radio-play,.radio-current{display:none}.radio-status{font-size:9px;white-space:normal}}
+@media(max-width:600px){.portal-head{width:calc(100% - 50px);margin-right:50px;gap:7px;min-height:60px;padding-inline:10px}.portal-head .brand img{width:82px}.portal-head .core-link{font-size:11px;padding:5px 6px}.portal-header>.radio-link{right:5px;width:42px;min-height:48px;flex-direction:column;gap:1px;padding:3px;border-radius:8px}.radio-mark{width:30px;height:29px;background:none}.radio-mark svg{width:29px;height:29px}.radio-copy{gap:0;flex:none}.radio-name{font-size:9px}.radio-status{display:none}.radio-link[data-radio-live="true"]::after{content:"";position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:#5ad394}.portal-head .head-rubrics{font-size:13px}}
